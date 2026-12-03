@@ -275,3 +275,78 @@ mod passkeys {
         assert!(passkey_ids(&f).await.is_empty());
     }
 }
+
+/// The ID hash of the session `b` holds.
+async fn session_hash(f: &Fixture, b: &Browser) -> String {
+    let id = b.cookie("qp_session").expect("a session cookie");
+    crate::account::session(f.store.as_ref(), id, &NamedNode::new(OWNER).unwrap(), t0())
+        .await
+        .unwrap()
+        .expect("a live session")
+        .session_id_hash
+}
+
+async fn end_session(b: &mut Browser, hash: &str) -> Page {
+    let csrf = b.get("/.account/").await.field("csrf");
+    b.post("/.account/sessions/end", &[("csrf", &csrf), ("session", hash)]).await
+}
+
+#[tokio::test]
+async fn the_sessions_section_lists_each_session_and_marks_the_current_one() {
+    let (f, _) = pod().await;
+    crate::account::create_session(f.store.as_ref(), "Phone <Browser>", t0()).await.unwrap();
+    let mut b = signed_in_at(&f, t0() + Duration::from_secs(60)).await;
+    let page = b.get("/.account/").await;
+    let sessions = &page.body[page.body.find("<h2>Sessions</h2>").unwrap()..page.body.find("<h2>Apps</h2>").unwrap()];
+    assert!(sessions.contains("TestBrowser/1, signed in 2027-01-15T08:01:00Z, last used 2027-01-15T08:01:00Z (this session)"), "{sessions}");
+    assert!(sessions.contains("Phone &lt;Browser&gt;, signed in 2027-01-15T08:00:00Z, last used 2027-01-15T08:00:00Z\n"), "{sessions}");
+    assert_eq!(sessions.matches("(this session)").count(), 1, "{sessions}");
+    assert_eq!(sessions.matches(r#"action="sessions/end""#).count(), 2, "{sessions}");
+    assert!(sessions.contains(&session_hash(&f, &b).await), "{sessions}");
+    assert!(!page.body.contains(b.cookie("qp_session").unwrap()), "the page shows the session ID");
+}
+
+#[tokio::test]
+async fn ending_another_session_signs_that_browser_out_on_its_next_request() {
+    let (f, at) = pod().await;
+    let mut laptop = signed_in_at(&f, t0()).await;
+    let mut phone = signed_in_at(&f, t0()).await;
+    // Ending a session needs no fresh sign-in.
+    *at.lock().unwrap() += TWO_HOURS;
+    let page = end_session(&mut laptop, &session_hash(&f, &phone).await).await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    assert_eq!(page.location(), "https://pod.toph.so/.account/");
+    let next = phone.get("/.account/").await;
+    assert_eq!(next.status, StatusCode::SEE_OTHER, "{}", next.body);
+    assert_eq!(next.location(), SIGN_IN_AGAIN);
+    assert_eq!(laptop.get("/.account/").await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn ending_the_current_session_signs_out() {
+    let (f, _) = pod().await;
+    let mut b = signed_in_at(&f, t0()).await;
+    let id = b.cookie("qp_session").unwrap().to_owned();
+    let hash = session_hash(&f, &b).await;
+    let page = end_session(&mut b, &hash).await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    assert_eq!(page.location(), "https://pod.toph.so/.account/login");
+    assert!(page.set_cookie("qp_session").unwrap().contains("Max-Age=0"));
+    assert!(b.cookie("qp_session").is_none());
+    let mut old = Browser::new(&f);
+    old.set("qp_session", &id);
+    assert_eq!(old.get("/.account/").await.status, StatusCode::SEE_OTHER, "the session record remains");
+}
+
+/// A form on another origin that ends a session carries the session
+/// cookie and no token, and changes nothing.
+#[tokio::test]
+async fn ending_a_session_without_the_csrf_token_keeps_it() {
+    let (f, _) = pod().await;
+    let mut b = signed_in_at(&f, t0()).await;
+    let phone = signed_in_at(&f, t0()).await;
+    let hash = session_hash(&f, &phone).await;
+    let page = b.post("/.account/sessions/end", &[("session", &hash)]).await;
+    assert_eq!(page.status, StatusCode::FORBIDDEN);
+    assert_eq!(session_hash(&f, &phone).await, hash);
+}

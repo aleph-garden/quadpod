@@ -43,7 +43,7 @@
 
 - [x] 7.1 Serve the account page with its four sections and send a client without a session to sign-in and back; verify by test
 - [x] 7.2 Add password set and change, and passkey add and remove, behind the 10-minute fresh sign-in rule and the last-credential guard; verify by tests for a 2-hour-old session and for removing the only credential
-- [ ] 7.3 List active sessions and end any one of them; verify by test that the other session's next request is signed out
+- [x] 7.3 List active sessions and end any one of them; verify by test that the other session's next request is signed out
 
 ## 8. Consent
 

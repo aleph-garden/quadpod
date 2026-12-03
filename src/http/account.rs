@@ -92,6 +92,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/.account/passkey/options", post(passkey::add_options))
         .route("/.account/passkey", post(passkey::add_passkey))
         .route("/.account/passkey/remove", post(remove_passkey))
+        .route("/.account/sessions/end", post(end_session))
         .route("/.account/{*rest}", get(page).post(submit))
         .layer(axum::middleware::map_response(protect))
 }
@@ -156,9 +157,13 @@ fn sign_in_first(st: &AppState) -> Response {
 /// apps.
 async fn account_page(st: &AppState, s: &SignedIn, status: StatusCode, message: Option<&str>) -> Response {
     let store = st.store.as_ref();
-    let (has_password, passkeys) = match (account::has_password(store).await, account::passkeys(store).await) {
-        (Ok(p), Ok(k)) => (p, k),
-        (Err(e), _) | (_, Err(e)) => return super::internal_error(&e),
+    let (has_password, passkeys, sessions) = match (
+        account::has_password(store).await,
+        account::passkeys(store).await,
+        account::sessions(store, st.account.now()).await,
+    ) {
+        (Ok(p), Ok(k), Ok(s)) => (p, k, s),
+        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return super::internal_error(&e),
     };
     let csrf = escape(&s.csrf);
     let message = message.map(|m| format!("<p>{}</p>\n", escape(m))).unwrap_or_default();
@@ -181,6 +186,25 @@ async fn account_page(st: &AppState, s: &SignedIn, status: StatusCode, message: 
                 label = escape(&k.label),
                 created = escape(&k.created),
                 id = k.id,
+            )
+        })
+        .collect();
+    let sessions: String = sessions
+        .iter()
+        .map(|r| {
+            let current = if r.session_id_hash == s.session_id_hash { " (this session)" } else { "" };
+            format!(
+                r#"<li>{user_agent}, signed in {signed_in}, last used {last_use}{current}
+<form method="post" action="sessions/end">
+<input type="hidden" name="csrf" value="{csrf}">
+<input type="hidden" name="session" value="{hash}">
+<button>End</button>
+</form></li>
+"#,
+                user_agent = escape(&r.user_agent),
+                signed_in = escape(&r.signed_in),
+                last_use = escape(&r.last_use),
+                hash = escape(&r.session_id_hash),
             )
         })
         .collect();
@@ -217,6 +241,8 @@ async fn account_page(st: &AppState, s: &SignedIn, status: StatusCode, message: 
 <ul>
 {passkeys}</ul>{add_passkey}
 <h2>Sessions</h2>
+<ul>
+{sessions}</ul>
 <h2>Apps</h2>"#,
         webid = escape(s.webid.as_str()),
     );
@@ -557,13 +583,46 @@ async fn logout(
         Ok(None) => {}
         Err(e) => return super::internal_error(&e),
     }
-    let mut res = see_other(&on_pod(&st, "/.account/login"));
+    signed_out(&st)
+}
+
+/// The answer after the request's own session ended: clear the cookie and
+/// send the browser to the sign-in page.
+fn signed_out(st: &AppState) -> Response {
+    let mut res = see_other(&on_pod(st, "/.account/login"));
     res.headers_mut().append(
         header::SET_COOKIE,
         HeaderValue::from_str(&format!("{SESSION_COOKIE}=; Path=/.account/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"))
             .expect("a static cookie is a valid header value"),
     );
     res
+}
+
+#[derive(serde::Deserialize)]
+struct EndSessionForm {
+    session: String,
+}
+
+/// End the session whose ID hash is `session`, as the session list names
+/// it. Ending the request's own session signs it out; ending another sends
+/// the browser back to the account page.
+async fn end_session(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    csrf::CsrfForm(form): csrf::CsrfForm<EndSessionForm>,
+) -> Response {
+    let s = match owner(&st, &headers).await {
+        Ok(s) => s,
+        Err(res) => return res,
+    };
+    match account::end_session(st.store.as_ref(), &form.session).await {
+        Ok(()) if form.session == s.session_id_hash => signed_out(&st),
+        Ok(()) => see_other(&on_pod(&st, "/.account/")),
+        Err(AccountError::Malformed(_)) => {
+            account_page(&st, &s, StatusCode::BAD_REQUEST, Some("The pod holds no such session.")).await
+        }
+        Err(e) => super::internal_error(&e),
+    }
 }
 
 /// Create a session signed in at `now`, set its cookie and send the browser

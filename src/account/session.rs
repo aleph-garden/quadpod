@@ -153,6 +153,54 @@ pub async fn end_session(store: &dyn SparqlStore, session_id_hash: &str) -> Resu
     delete(store, &subject(session_id_hash)).await
 }
 
+/// One live session, as the account page lists it. It holds the ID hash
+/// and never the ID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRecord {
+    /// Names the session record, for [`end_session`].
+    pub session_id_hash: String,
+    /// The sign-in time, as an `xsd:dateTime` lexical form.
+    pub signed_in: String,
+    /// The last-use time, as an `xsd:dateTime` lexical form.
+    pub last_use: String,
+    pub user_agent: String,
+}
+
+/// Every session that has not expired at `now`, newest sign-in first.
+pub async fn sessions(store: &dyn SparqlStore, now: SystemTime) -> Result<Vec<SessionRecord>, AccountError> {
+    let idle = date_time_literal(now - IDLE);
+    let absolute = date_time_literal(now - ABSOLUTE);
+    let solutions = store
+        .query_solutions(&format!(
+            "SELECT ?s ?signedIn ?lastUse ?userAgent WHERE {{ GRAPH <{GRAPH}> {{ \
+               ?s <{RDF_TYPE}> <{SESSION}> ; <{SIGNED_IN}> ?signedIn ; <{LAST_USE}> ?lastUse ; \
+                 <{USER_AGENT}> ?userAgent . \
+               FILTER (?lastUse >= {idle} && ?signedIn >= {absolute}) \
+             }} }} ORDER BY DESC(?signedIn) ?s"
+        ))
+        .await?;
+    solutions
+        .iter()
+        .map(|s| {
+            let text = |var: &str| match s.get(var) {
+                Some(Term::Literal(l)) => Ok(l.value().to_owned()),
+                other => Err(AccountError::Malformed(format!("session {var} is not a literal: {other:?}"))),
+            };
+            let session_id_hash = match s.get("s") {
+                Some(Term::NamedNode(n)) => n.as_str().strip_prefix(SESSION_RECORD_PREFIX).map(str::to_owned),
+                _ => None,
+            }
+            .ok_or_else(|| AccountError::Malformed("session record has no ID hash".into()))?;
+            Ok(SessionRecord {
+                session_id_hash,
+                signed_in: text("signedIn")?,
+                last_use: text("lastUse")?,
+                user_agent: text("userAgent")?,
+            })
+        })
+        .collect()
+}
+
 /// Delete every session record that has expired at `now`.
 pub async fn sweep_sessions(store: &dyn SparqlStore, now: SystemTime) -> Result<(), AccountError> {
     let idle = date_time_literal(now - IDLE);
@@ -377,6 +425,35 @@ mod tests {
         assert!(session(&store, &new.id, &owner(), t0()).await.unwrap().is_none());
         assert!(session(&store, &other.id, &owner(), t0()).await.unwrap().is_some());
         assert!(end_session(&store, "<urn:x> ?p ?o } } ; DROP ALL ; #").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_session_list_shows_each_live_session_newest_sign_in_first() {
+        let store = OxigraphStore::in_memory().unwrap();
+        let expired = create_session(&store, "Old", t0()).await.unwrap();
+        let laptop = create_session(&store, "Laptop", t0() + 6 * DAY).await.unwrap();
+        let phone = create_session(&store, "Phone", t0() + 7 * DAY).await.unwrap();
+        let now = t0() + 7 * DAY + Duration::from_secs(1);
+        session(&store, &laptop.id, &owner(), now).await.unwrap().unwrap();
+        assert_eq!(
+            sessions(&store, now).await.unwrap(),
+            [
+                SessionRecord {
+                    session_id_hash: hash(&phone.id),
+                    signed_in: "2027-01-22T08:00:00Z".into(),
+                    last_use: "2027-01-22T08:00:00Z".into(),
+                    user_agent: "Phone".into(),
+                },
+                SessionRecord {
+                    session_id_hash: hash(&laptop.id),
+                    signed_in: "2027-01-21T08:00:00Z".into(),
+                    last_use: "2027-01-22T08:00:01Z".into(),
+                    user_agent: "Laptop".into(),
+                },
+            ],
+            "the session idle for over seven days is listed",
+        );
+        assert!(!format!("{:?}", sessions(&store, now).await.unwrap()).contains(&expired.id));
     }
 
     #[tokio::test]

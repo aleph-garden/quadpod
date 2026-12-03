@@ -11,6 +11,8 @@ use axum::{Router, routing::get, http::{HeaderValue, StatusCode, header},
 
 use super::AppState;
 
+pub(super) mod csrf;
+
 /// The segment's routes. Three spellings, because the wildcard requires a
 /// non-empty capture and matches neither bare form. Only GET and POST are
 /// routed, so every other method answers `405` and no method reaches LDP.
@@ -27,8 +29,9 @@ async fn page() -> Response {
     StatusCode::NOT_FOUND.into_response()
 }
 
-/// A POST under the segment. No path has a form, so every one answers `404`.
-async fn submit() -> Response {
+/// A POST under the segment. The CSRF check runs first; past it, no path
+/// has a form, so every one answers `404`.
+async fn submit(_: csrf::CsrfForm<serde::de::IgnoredAny>) -> Response {
     StatusCode::NOT_FOUND.into_response()
 }
 

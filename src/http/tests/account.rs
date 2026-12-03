@@ -99,3 +99,79 @@ async fn every_answer_forbids_caching_and_framing() {
         }
     }
 }
+
+/// Every quad in the store, for comparing its state before and after a
+/// request.
+async fn all_quads(f: &Fixture) -> Vec<String> {
+    let mut quads: Vec<String> = f.store.query_solutions(
+        "SELECT ?g ?s ?p ?o WHERE { GRAPH ?g { ?s ?p ?o } }",
+    ).await.unwrap().iter().map(|s| format!("{s:?}")).collect();
+    quads.sort();
+    quads
+}
+
+/// A form POST to `path` with an optional CSRF cookie and an optional CSRF
+/// form field.
+fn form_post(path: &str, cookie: Option<&str>, field: Option<&str>) -> Request<Body> {
+    let mut b = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+    if let Some(c) = cookie {
+        b = b.header(header::COOKIE, format!("theme=dark; csrf={c}"));
+    }
+    let body = match field {
+        Some(v) => format!("password=x&csrf={v}"),
+        None => "password=x".to_owned(),
+    };
+    b.body(Body::from(body)).unwrap()
+}
+
+#[tokio::test]
+async fn a_post_without_a_valid_csrf_token_is_refused_and_changes_nothing() {
+    let f = fixture().await;
+    let before = all_quads(&f).await;
+    let token = "aGVsbG8tdGhpcy1pcy1hLXRva2VuLW9mLTMyLWJ5dGVz";
+    for (cookie, field, case) in [
+        (None, None, "no token at all"),
+        (Some(token), None, "a cookie without the field"),
+        (None, Some(token), "the field without a cookie"),
+        (Some(token), Some("bm90LXRoZS1zYW1lLXRva2VuLWF0LWFsbC1ub3Qtb25l"), "a field that differs"),
+        (Some(token), Some(&token[..20]), "a field that is a prefix"),
+        (Some(""), Some(""), "two empty values"),
+    ] {
+        for path in PATHS {
+            let res = send(&f, form_post(path, cookie, field)).await;
+            assert_eq!(res.status(), StatusCode::FORBIDDEN, "{case}, POST {path}");
+        }
+    }
+    assert_eq!(all_quads(&f).await, before, "a refused POST changed the store");
+}
+
+/// A matching cookie and field pass the check, and the request reaches the
+/// route: no path has a form, so it answers 404.
+#[tokio::test]
+async fn a_post_with_a_matching_double_submit_token_reaches_the_route() {
+    let f = fixture().await;
+    let (token, _) = crate::http::account::csrf::issue();
+    for path in PATHS {
+        let res = send(&f, form_post(path, Some(&token), Some(&token))).await;
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "POST {path}");
+    }
+}
+
+/// The cookie that carries a fresh token is short-lived, scoped to the
+/// segment, and never readable by script or sent cross-site.
+#[tokio::test]
+async fn an_issued_token_is_random_and_its_cookie_is_scoped_to_the_segment() {
+    let (token, cookie) = crate::http::account::csrf::issue();
+    let (other, _) = crate::http::account::csrf::issue();
+    assert_ne!(token, other, "two issued tokens are the same");
+    // 256 bits in unpadded base64url.
+    assert_eq!(token.len(), 43, "{token}");
+    let cookie = cookie.to_str().unwrap();
+    assert!(cookie.starts_with(&format!("csrf={token};")), "{cookie}");
+    for attribute in ["Path=/.account/", "Max-Age=3600", "HttpOnly", "Secure", "SameSite=Strict"] {
+        assert!(cookie.split("; ").any(|a| a == attribute), "{attribute} missing from {cookie}");
+    }
+}

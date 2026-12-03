@@ -84,8 +84,10 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/.account/setup/passkey/options", post(passkey::setup_options))
         .route("/.account/setup/passkey", post(passkey::setup_passkey))
         .route("/.account/login", get(login_page).post(login_submit))
-        .route("/.account/logout", post(logout))
+        .route("/.account/login/passkey/options", post(passkey::login_options))
+        .route("/.account/login/passkey", post(passkey::login_passkey))
         .route("/.account/passkey.js", get(passkey::script))
+        .route("/.account/logout", post(logout))
         .route("/.account/{*rest}", get(page).post(submit))
         .layer(axum::middleware::map_response(protect))
 }
@@ -262,7 +264,7 @@ async fn login_page(State(st): State<AppState>, headers: HeaderMap, Query(q): Qu
     let target = return_path(q.target.as_deref());
     match signed_in(&st, &headers).await {
         Ok(Some(_)) => see_other(&on_pod(&st, target)),
-        Ok(None) => login_form(StatusCode::OK, target, None),
+        Ok(None) => login_form(&st, StatusCode::OK, target, None),
         Err(e) => super::internal_error(&e),
     }
 }
@@ -279,7 +281,7 @@ async fn login_submit(
     let now = st.account.now();
     let target = return_path(form.target.as_deref());
     if let Err(wait) = st.account.throttle.admit(peer, now) {
-        return throttled(target, wait);
+        return throttled(&st, target, wait);
     }
     // A password the rule refuses cannot be the account's, so it fails
     // without reaching the hasher.
@@ -289,10 +291,15 @@ async fn login_submit(
             Err(e) => return super::internal_error(&e),
         };
     if !matches {
-        return login_form(StatusCode::FORBIDDEN, target, Some(SIGN_IN_FAILED));
+        return login_form(&st, StatusCode::FORBIDDEN, target, Some(SIGN_IN_FAILED));
     }
     st.account.throttle.succeeded(peer);
-    match signed_in(&st, &headers).await {
+    replace_session(&st, &headers, now, &on_pod(&st, target)).await
+}
+
+/// End the session the browser presented, if any, then [`sign_in`].
+async fn replace_session(st: &AppState, headers: &HeaderMap, now: SystemTime, target: &str) -> Response {
+    match signed_in(st, headers).await {
         Ok(Some(old)) => {
             if let Err(e) = account::end_session(st.store.as_ref(), &old.session_id_hash).await {
                 return super::internal_error(&e);
@@ -301,16 +308,16 @@ async fn login_submit(
         Ok(None) => {}
         Err(e) => return super::internal_error(&e),
     }
-    sign_in(&st, &headers, now, &on_pod(&st, target)).await
+    sign_in(st, headers, now, target).await
 }
 
 /// The refusal of a sign-in attempt inside its IP's throttle window, which
 /// ends after `wait`.
-fn throttled(target: &str, wait: std::time::Duration) -> Response {
+fn throttled(st: &AppState, target: &str, wait: std::time::Duration) -> Response {
     // Whole seconds, rounded up, so a retry at the stated time is admitted.
     let secs = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
     let message = format!("Too many failed sign-ins. Try again in {secs} seconds.");
-    let mut res = login_form(StatusCode::TOO_MANY_REQUESTS, target, Some(&message));
+    let mut res = login_form(st, StatusCode::TOO_MANY_REQUESTS, target, Some(&message));
     res.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(secs));
     res
 }
@@ -329,11 +336,28 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Peer {
     }
 }
 
-/// The sign-in form returning to `target`, with `message` above it.
-fn login_form(status: StatusCode, target: &str, message: Option<&str>) -> Response {
+/// The sign-in form returning to `target`, with `message` above it: the
+/// password, and a passkey when passkeys are on.
+fn login_form(st: &AppState, status: StatusCode, target: &str, message: Option<&str>) -> Response {
     let (csrf, cookie) = csrf::issue();
     let message = message.map(|m| format!("<p>{}</p>\n", escape(m))).unwrap_or_default();
-    // Passkey sign-in joins this page beside the password form.
+    let passkey = if st.account.webauthn.is_some() {
+        format!(
+            r#"
+<form method="post" action="login/passkey" data-passkey="get" data-options="login/passkey/options">
+<input type="hidden" name="csrf" value="{csrf}">
+<input type="hidden" name="return" value="{target}">
+<input type="hidden" name="credential" value="">
+<button>Sign in with a passkey</button>
+</form>
+<p data-passkey-status></p>
+<script src="passkey.js"></script>"#,
+            csrf = escape(&csrf),
+            target = escape(target),
+        )
+    } else {
+        String::new()
+    };
     let body = format!(
         r#"<h1>Sign in</h1>
 {message}<form method="post" action="login">
@@ -341,7 +365,7 @@ fn login_form(status: StatusCode, target: &str, message: Option<&str>) -> Respon
 <input type="hidden" name="return" value="{target}">
 <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
 <button>Sign in</button>
-</form>"#,
+</form>{passkey}"#,
         csrf = escape(&csrf),
         target = escape(target),
     );

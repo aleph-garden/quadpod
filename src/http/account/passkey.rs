@@ -1,4 +1,4 @@
-//! Passkeys on the setup page.
+//! Passkeys on the setup and sign-in pages.
 //!
 //! A ceremony takes two POSTs, both through [`csrf::CsrfForm`]. The first
 //! starts it: the pod keeps the ceremony's state in memory under a fresh
@@ -19,10 +19,11 @@ use std::time::{Duration, SystemTime};
 
 use axum::{extract::State, http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response}};
-use webauthn_rs::prelude::{PasskeyRegistration, RegisterPublicKeyCredential, Url, Uuid};
+use webauthn_rs::prelude::{PasskeyAuthentication, PasskeyRegistration, PublicKeyCredential,
+    RegisterPublicKeyCredential, Url, Uuid};
 use webauthn_rs::{Webauthn, WebauthnBuilder};
 
-use super::{csrf, AppState};
+use super::{csrf, AppState, Peer};
 use crate::account::{self, SetupError};
 
 /// How long a ceremony's state stays valid after its start.
@@ -58,6 +59,7 @@ pub(super) fn relying_party(base: &str) -> Option<Webauthn> {
 /// The state of one ceremony in progress.
 enum Ceremony {
     Registration(PasskeyRegistration),
+    Authentication(PasskeyAuthentication),
 }
 
 /// The ceremonies in progress, by ID, with the instant each expires.
@@ -182,4 +184,79 @@ pub(super) async fn setup_passkey(
         Err(SetupError::Refused(refusal)) => super::setup_refusal(refusal),
         Err(e) => crate::http::internal_error(&e),
     }
+}
+
+/// Start a passkey sign-in over every passkey the account holds. `404`
+/// when it holds none.
+pub(super) async fn login_options(
+    State(st): State<AppState>,
+    _: csrf::CsrfForm<serde::de::IgnoredAny>,
+) -> Response {
+    let Some(webauthn) = &st.account.webauthn else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let passkeys: Vec<_> = match account::passkeys(st.store.as_ref()).await {
+        Ok(records) => records.into_iter().map(|r| r.passkey).collect(),
+        Err(e) => return crate::http::internal_error(&e),
+    };
+    if passkeys.is_empty() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match webauthn.start_passkey_authentication(&passkeys) {
+        Ok((challenge, state)) => {
+            let id = st.account.ceremonies.start(Ceremony::Authentication(state), st.account.now());
+            options(&challenge, &id)
+        }
+        Err(e) => crate::http::internal_error(&e),
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct LoginPasskeyForm {
+    credential: String,
+    #[serde(rename = "return")]
+    target: Option<String>,
+}
+
+/// A passkey sign-in, through the same throttle as the password. Success
+/// stores the counter and backup state the assertion reported, creates a
+/// new session, ends the one the browser presented and sends it to its
+/// [`super::return_path`]. Every failure answers [`super::SIGN_IN_FAILED`]
+/// and creates no session.
+pub(super) async fn login_passkey(
+    State(st): State<AppState>,
+    Peer(peer): Peer,
+    headers: HeaderMap,
+    csrf::CsrfForm(form): csrf::CsrfForm<LoginPasskeyForm>,
+) -> Response {
+    let Some(webauthn) = &st.account.webauthn else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let now = st.account.now();
+    let target = super::return_path(form.target.as_deref());
+    if let Err(wait) = st.account.throttle.admit(peer, now) {
+        return super::throttled(&st, target, wait);
+    }
+    let verified = match take(&st, &headers) {
+        Some(Ceremony::Authentication(state)) => serde_json::from_str::<PublicKeyCredential>(&form.credential)
+            .ok()
+            .and_then(|credential| webauthn.finish_passkey_authentication(&credential, &state).ok()),
+        _ => None,
+    };
+    let Some(result) = verified else {
+        return super::login_form(&st, StatusCode::FORBIDDEN, target, Some(super::SIGN_IN_FAILED));
+    };
+    st.account.throttle.succeeded(peer);
+    let records = match account::passkeys(st.store.as_ref()).await {
+        Ok(records) => records,
+        Err(e) => return crate::http::internal_error(&e),
+    };
+    for mut record in records.into_iter().filter(|r| r.passkey.cred_id() == result.cred_id()) {
+        if record.passkey.update_credential(&result) == Some(true) {
+            if let Err(e) = account::update_passkey(st.store.as_ref(), record.id, &record.passkey).await {
+                return crate::http::internal_error(&e);
+            }
+        }
+    }
+    super::replace_session(&st, &headers, now, &super::on_pod(&st, target)).await
 }

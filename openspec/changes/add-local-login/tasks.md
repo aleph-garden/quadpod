@@ -35,9 +35,9 @@
 
 ## 6. Passkeys
 
-- [ ] 6.1 Configure the WebAuthn relying party from `--base-uri` and keep challenges single-use (session, or the 5-minute pre-session map); verify by test that a replayed challenge is refused
+- [x] 6.1 Configure the WebAuthn relying party from `--base-uri` and keep challenges single-use (session, or the 5-minute pre-session map); verify by test that a replayed challenge is refused
 - [x] 6.2 Add passkey registration to the setup page; verify by test with a software authenticator that setup completes with a passkey
-- [ ] 6.3 Add passkey sign-in; verify by tests for a known passkey and for an assertion from an unknown credential
+- [x] 6.3 Add passkey sign-in; verify by tests for a known passkey and for an assertion from an unknown credential
 
 ## 7. Account page
 

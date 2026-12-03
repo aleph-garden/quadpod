@@ -137,6 +137,13 @@ pub(super) fn now_unix() -> i64 {
 }
 
 impl Fixture {
+    /// This fixture with its app rebuilt over `account`.
+    pub(super) fn with_account(mut self, account: AccountState) -> Self {
+        self.state.account = Arc::new(account);
+        self.app = router(self.state.clone());
+        self
+    }
+
     /// Add credentials for `webid` to a request builder. The DPoP proof's
     /// `htu` must be the CONFIGURED base plus the path (never the socket),
     /// and its `jti` must be unique, the replay store rejects reuse.

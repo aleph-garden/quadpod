@@ -30,7 +30,6 @@ const MAX_AGE_SECS: u32 = 3600;
 ///
 /// The cookie is `HttpOnly`, so no script reads it, `Secure`, and
 /// `SameSite=Strict`, so a cross-site POST arrives without it.
-#[cfg_attr(not(test), expect(dead_code, reason = "no page renders a form yet"))]
 pub(in crate::http) fn issue() -> (String, HeaderValue) {
     let token = crate::account::random_token();
     let cookie = format!(
@@ -69,7 +68,7 @@ impl Expected {
 /// The first value of the cookie `name` across the request's `Cookie`
 /// headers. A browser lists the cookie with the longest path first (RFC 6265
 /// §5.4), which for this pod is the one scoped to `/.account/`.
-fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+pub(super) fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     headers
         .get_all(header::COOKIE)
         .iter()

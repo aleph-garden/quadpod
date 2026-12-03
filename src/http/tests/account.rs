@@ -51,15 +51,17 @@ async fn every_method_but_get_and_post_answers_405() {
 }
 
 /// The pages authenticate by cookie, so a request without DPoP credentials
-/// reaches the route. A path with no page behind it answers 404 there,
-/// where the DPoP layer would have answered 401.
+/// reaches the route, where the DPoP layer would have answered 401. A path
+/// with no page behind it answers 404 there.
 #[tokio::test]
 async fn an_unauthenticated_get_reaches_the_route() {
     let f = fixture().await;
     for path in PATHS {
         let req = Request::builder().uri(path).body(Body::empty()).unwrap();
-        assert_eq!(send(&f, req).await.status(), StatusCode::NOT_FOUND, "GET {path}");
+        assert_ne!(send(&f, req).await.status(), StatusCode::UNAUTHORIZED, "GET {path}");
     }
+    let req = Request::builder().uri("/.account/notes").body(Body::empty()).unwrap();
+    assert_eq!(send(&f, req).await.status(), StatusCode::NOT_FOUND);
 }
 
 /// A DPoP token the pod cannot verify is no reason to refuse a page: the
@@ -68,7 +70,7 @@ async fn an_unauthenticated_get_reaches_the_route() {
 async fn invalid_dpop_credentials_are_ignored_under_the_segment() {
     let f = fixture().await;
     let req = Request::builder()
-        .uri("/.account/")
+        .uri("/.account/notes")
         .header(header::AUTHORIZATION, "DPoP not-a-token")
         .header("dpop", "not-a-proof")
         .body(Body::empty())

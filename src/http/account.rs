@@ -6,44 +6,77 @@
 //! Every answer under the segment forbids caching and framing, refusals and
 //! `405`s included.
 
-use axum::{Router, routing::get, http::{HeaderValue, StatusCode, header},
+use std::{sync::Arc, time::SystemTime};
+
+use axum::{Router, routing::get, extract::{Query, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response}};
 
 use oxigraph::model::NamedNode;
 
 use super::AppState;
-use crate::account::Setup;
+use crate::account::{self, AccountError, Setup, SetupError, SetupRefusal, SignedIn};
+use crate::space::GraphName as _;
 
 pub(super) mod csrf;
 
+/// Where the pages read the current time. Tests replace it to move time
+/// without waiting.
+pub(super) type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
+
 /// What the pages under the segment share across requests: the owner's
-/// WebID, which every session signs in as, and the setup state of this
-/// start. Held once per pod in [`AppState`].
+/// WebID, which every session signs in as, the setup state of this start,
+/// and the clock. Held once per pod in [`AppState`].
 pub struct AccountState {
-    #[expect(dead_code, reason = "no page signs in yet")]
     owner: NamedNode,
-    #[expect(dead_code, reason = "no page reads the setup yet")]
     setup: Setup,
+    clock: Clock,
 }
 
 impl AccountState {
     pub fn new(owner: NamedNode, setup: Setup) -> Self {
-        Self { owner, setup }
+        Self { owner, setup, clock: Arc::new(SystemTime::now) }
+    }
+
+    /// This state with `clock` in place of the system clock.
+    #[cfg(test)]
+    pub(crate) fn with_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    fn now(&self) -> SystemTime {
+        (self.clock)()
     }
 }
+
+/// The name of the cookie that carries the session ID.
+const SESSION_COOKIE: &str = "qp_session";
 
 /// The segment's routes. Three spellings, because the wildcard requires a
 /// non-empty capture and matches neither bare form. Only GET and POST are
 /// routed, so every other method answers `405` and no method reaches LDP.
+/// A named page takes precedence over the wildcard.
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/.account", get(page).post(submit))
-        .route("/.account/", get(page).post(submit))
+        .route("/.account/", get(home).post(submit))
+        .route("/.account/setup", get(setup_page).post(setup_submit))
         .route("/.account/{*rest}", get(page).post(submit))
         .layer(axum::middleware::map_response(protect))
 }
 
-/// A GET under the segment. No path has a page, so every one answers `404`.
+/// The signed-in identity of a request: the session its session cookie
+/// names, when that session exists and has not expired. Every page and
+/// endpoint that asks "which WebID is signed in" asks here.
+pub(crate) async fn signed_in(st: &AppState, headers: &HeaderMap) -> Result<Option<SignedIn>, AccountError> {
+    let Some(id) = csrf::cookie(headers, SESSION_COOKIE) else {
+        return Ok(None);
+    };
+    account::session(st.store.as_ref(), &id, &st.account.owner, st.account.now()).await
+}
+
+/// A GET under the segment with no page behind it.
 async fn page() -> Response {
     StatusCode::NOT_FOUND.into_response()
 }
@@ -52,6 +85,148 @@ async fn page() -> Response {
 /// has a form, so every one answers `404`.
 async fn submit(_: csrf::CsrfForm<serde::de::IgnoredAny>) -> Response {
     StatusCode::NOT_FOUND.into_response()
+}
+
+/// The account page.
+async fn home(State(st): State<AppState>, headers: HeaderMap) -> Response {
+    match signed_in(&st, &headers).await {
+        Ok(Some(s)) => html(StatusCode::OK, "Account", &format!("<p>Signed in as {}.</p>", escape(s.webid.as_str()))),
+        Ok(None) => html(StatusCode::OK, "Account", "<p>Not signed in.</p>"),
+        Err(e) => super::internal_error(&e),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct SetupQuery {
+    token: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct SetupForm {
+    token: String,
+    password: String,
+}
+
+/// The setup page: with this start's valid token, a form that creates the
+/// account's first credential.
+async fn setup_page(State(st): State<AppState>, Query(q): Query<SetupQuery>) -> Response {
+    match st.account.setup.check(q.token.as_deref(), st.account.now()).await {
+        Ok(()) => setup_form(StatusCode::OK, q.token.as_deref().unwrap_or_default(), None),
+        Err(refusal) => setup_refusal(refusal),
+    }
+}
+
+/// A setup submission: creates the account with the password, consumes
+/// the token, signs the owner in and sends the browser to the account page.
+async fn setup_submit(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    csrf::CsrfForm(form): csrf::CsrfForm<SetupForm>,
+) -> Response {
+    let now = st.account.now();
+    match st.account.setup.complete_with_password(st.store.as_ref(), &form.token, &form.password, now).await {
+        Ok(()) => sign_in(&st, &headers, now, &account_page(&st)).await,
+        Err(SetupError::Refused(refusal)) => setup_refusal(refusal),
+        Err(SetupError::Password(e)) => setup_form(StatusCode::UNPROCESSABLE_ENTITY, &form.token, Some(&e.to_string())),
+        Err(SetupError::Account(e)) => super::internal_error(&e),
+    }
+}
+
+/// The setup form for `token`, with `message` above it.
+fn setup_form(status: StatusCode, token: &str, message: Option<&str>) -> Response {
+    let (csrf, cookie) = csrf::issue();
+    let message = message.map(|m| format!("<p>{}</p>\n", escape(m))).unwrap_or_default();
+    // A passkey registration joins this page as a second way to create the
+    // first credential.
+    let body = format!(
+        r#"<h1>Set up your account</h1>
+{message}<form method="post" action="setup">
+<input type="hidden" name="csrf" value="{csrf}">
+<input type="hidden" name="token" value="{token}">
+<label>Password <input type="password" name="password" minlength="15" maxlength="128" autocomplete="new-password" required></label>
+<button>Create account</button>
+</form>"#,
+        csrf = escape(&csrf),
+        token = escape(token),
+    );
+    let mut res = html(status, "Set up your account", &body);
+    res.headers_mut().append(header::SET_COOKIE, cookie);
+    res
+}
+
+fn setup_refusal(refusal: SetupRefusal) -> Response {
+    let status = match refusal {
+        SetupRefusal::Missing => StatusCode::BAD_REQUEST,
+        SetupRefusal::Closed | SetupRefusal::Invalid | SetupRefusal::Expired => StatusCode::FORBIDDEN,
+    };
+    html(status, "Setup", &format!("<p>{}</p>", escape(&refusal.to_string())))
+}
+
+/// Create a session signed in at `now`, set its cookie and send the browser
+/// to `target`. The session ID is new, whatever cookie the request carried.
+async fn sign_in(st: &AppState, headers: &HeaderMap, now: SystemTime, target: &str) -> Response {
+    let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let new = match account::create_session(st.store.as_ref(), user_agent, now).await {
+        Ok(new) => new,
+        Err(e) => return super::internal_error(&e),
+    };
+    // `Lax`, so a top-level GET from an app on another origin carries the
+    // cookie into the authorization flow. A cross-site POST does not.
+    let cookie = format!(
+        "{SESSION_COOKIE}={}; Path=/.account/; Max-Age={}; HttpOnly; Secure; SameSite=Lax",
+        new.id,
+        account::SESSION_ABSOLUTE.as_secs(),
+    );
+    let mut res = see_other(target);
+    res.headers_mut().append(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&cookie).expect("a base64url token is a valid header value"),
+    );
+    res
+}
+
+/// The account page's absolute URL, from the pod's base URI.
+fn account_page(st: &AppState) -> String {
+    format!("{}.account/", st.space.root().graph_iri())
+}
+
+fn see_other(location: &str) -> Response {
+    let location = HeaderValue::from_str(location).expect("a URL under the base URI is a valid header value");
+    (StatusCode::SEE_OTHER, [(header::LOCATION, location)]).into_response()
+}
+
+/// A minimal HTML page. `body` is HTML; every value it interpolates is
+/// already escaped with [`escape`].
+fn html(status: StatusCode, title: &str, body: &str) -> Response {
+    let doc = format!(
+        r#"<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>{}</title></head>
+<body>
+{body}
+</body>
+</html>
+"#,
+        escape(title),
+    );
+    (status, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], doc).into_response()
+}
+
+/// `s` with the five characters that are markup in HTML text and attribute
+/// values replaced by their character references.
+fn escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Add the headers every answer under the segment carries.

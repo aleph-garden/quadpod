@@ -8,6 +8,10 @@ use thiserror::Error;
 pub enum StoreError {
     #[error("store backend error: {0}")]
     Backend(String),
+    /// [`OxigraphStore::open`] found the directory held by another process,
+    /// or by another handle in this one.
+    #[error("store directory is locked: {0}")]
+    Locked(String),
 }
 
 /// A SPARQL 1.1 endpoint the pod stores everything through.
@@ -78,10 +82,17 @@ impl OxigraphStore {
     /// sharing it. That bound is the whole of the single-writer constraint
     /// (`docs/decisions.md`, ADR-7): it is about processes, not about the tasks inside
     /// this one, which write concurrently as before.
+    ///
+    /// A held directory is [`StoreError::Locked`], every other failure
+    /// [`StoreError::Backend`].
     pub fn open(dir: &std::path::Path) -> Result<Self, StoreError> {
-        Store::open(dir)
-            .map(|inner| Self { inner })
-            .map_err(|e| StoreError::Backend(e.to_string()))
+        Store::open(dir).map(|inner| Self { inner }).map_err(|e| {
+            if is_lock_error(&e) {
+                StoreError::Locked(e.to_string())
+            } else {
+                StoreError::Backend(e.to_string())
+            }
+        })
     }
 
     /// Runs `f` against the store on Tokio's blocking pool.
@@ -177,6 +188,20 @@ impl SparqlStore for OxigraphStore {
         })
         .await
     }
+}
+
+/// Whether `e` is RocksDB refusing the directory's `LOCK` file. Oxigraph
+/// passes that status on as an `io::Error` of kind `Other`, so RocksDB's
+/// message is the only mark it carries: `While lock file:` when another
+/// process holds the lock, `lock hold by current process` when another
+/// handle in this process does.
+fn is_lock_error(e: &oxigraph::store::StorageError) -> bool {
+    let oxigraph::store::StorageError::Io(io) = e else {
+        return false;
+    };
+    let message = io.to_string();
+    message.starts_with("IO error: While lock file: ")
+        || message.starts_with("IO error: lock hold by current process")
 }
 
 /// Parses and evaluates a read query against `store`, synchronously.
@@ -300,5 +325,35 @@ mod tests {
             .expect("read"));
         drop(reopened);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // `owner reset` refuses a store the pod holds, and tells that case
+    // apart from every other failure to open by this variant alone.
+    #[test]
+    fn a_held_directory_reports_locked() {
+        let dir = std::env::temp_dir()
+            .join(format!("quadpod-store-{}", uuid::Uuid::new_v4()));
+        let held = OxigraphStore::open(&dir).expect("open");
+        let err = OxigraphStore::open(&dir).err().expect("the second open is refused");
+        assert!(matches!(err, StoreError::Locked(_)), "{err}");
+        drop(held);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // Another process holding the directory yields a different RocksDB
+    // message than another handle in this process. The text is RocksDB's,
+    // as `Store::open` returned it while a second process held the lock.
+    #[test]
+    fn rocksdbs_lock_messages_count_as_locked_and_nothing_else_does() {
+        let io = |msg: &str| oxigraph::store::StorageError::Io(std::io::Error::other(msg.to_string()));
+        assert!(is_lock_error(&io(
+            "IO error: While lock file: /srv/store/LOCK: Resource temporarily unavailable"
+        )));
+        assert!(is_lock_error(&io(
+            "IO error: lock hold by current process, acquire time 1796317888 \
+             acquiring thread 3387477: /srv/store/LOCK: No locks available"
+        )));
+        assert!(!is_lock_error(&io("IO error: No such file or directory")));
+        assert!(!is_lock_error(&io("IO error: While open a file for random read: /srv/store/x")));
     }
 }

@@ -1,6 +1,7 @@
 //! Account records stay out of every LDP response. The owner reads the
 //! whole pod with full rights, in every RDF format the pod serves, and no
-//! response carries the password hash or passkey material.
+//! response carries the password hash, passkey material or anything of a
+//! session.
 
 use super::fixture::*;
 
@@ -62,6 +63,10 @@ async fn a_full_read_of_the_pod_shows_no_credential() {
     crate::account::set_password(f.store.as_ref(), PASSWORD).await.unwrap();
     let passkey = crate::account::test_passkey(7);
     crate::account::add_passkey(f.store.as_ref(), "laptop", &passkey).await.unwrap();
+    let mut browser = super::browser::Browser::new(&f);
+    super::sign_in::sign_in(&mut browser, PASSWORD).await;
+    let session_id = browser.cookie("qp_session").expect("signed in").to_owned();
+    let session = super::sign_in::session_of(&f, &browser).await.unwrap();
 
     let phc = f.store.query_solutions(&format!(
         "SELECT ?o WHERE {{ GRAPH <{}> {{ ?s ?p ?o FILTER STRSTARTS(STR(?o), \"$argon2id$\") }} }}",
@@ -81,6 +86,10 @@ async fn a_full_read_of_the_pod_shows_no_credential() {
         ("public key x", key["x"].as_str().unwrap().to_string()),
         ("public key y", key["y"].as_str().unwrap().to_string()),
         ("credential record", "webauthnCredential".to_string()),
+        ("session ID", session_id),
+        ("session ID hash", session.session_id_hash),
+        ("session CSRF token", session.csrf),
+        ("session record", "lastUse".to_string()),
     ];
 
     let (visited, seen) = crawl(&f).await;

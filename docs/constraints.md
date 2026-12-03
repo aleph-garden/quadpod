@@ -48,6 +48,16 @@ Only `resource` builds a system-graph IRI.
     `shelf.rs` legitimately mentions the scheme in prose.
     check: ! rg -q '"urn:quadpod:sys:' src --glob '!src/resource.rs'
 
+Only `account` names the account graph.
+    → `account`'s module header. Password hashes, passkeys and session
+    records are kept in `urn:quadpod:account`, and they stay out of LDP's reach
+    because no request path resolves to a `urn:quadpod:` graph. A second
+    module that writes the IRI is a second place that can build a query
+    against that graph, and a query built there is one this module's
+    guarantees do not cover. Unanchored on purpose: a mention in prose
+    outside the module refers to `account::GRAPH` instead.
+    check: ! rg -q 'urn:quadpod:account' src --glob '!src/account/**'
+
 Only `shelf::ShelfKey` mints a subgraph IRI.
     → The key is a
     pure function of (resource IRI, graph name) with a `0x00` separator; a

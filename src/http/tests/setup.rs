@@ -18,7 +18,7 @@ fn t0() -> SystemTime {
 async fn pod(now: crate::http::account::Clock) -> Fixture {
     let setup = Setup::open(TOKEN.to_owned(), t0() + Duration::from_secs(60 * 60));
     fixture().await.with_account(
-        AccountState::new(NamedNode::new(OWNER).unwrap(), setup).with_clock(now),
+        AccountState::new(NamedNode::new(OWNER).unwrap(), setup, "https://pod.toph.so/").with_clock(now),
     )
 }
 

@@ -205,6 +205,7 @@ mod tests {
             account: Arc::new(crate::http::AccountState::new(
                 oxigraph::model::NamedNode::new("https://alice.example/card#me").unwrap(),
                 crate::account::Setup::closed(),
+                "https://pod.toph.so/",
             )),
         };
         Router::new().route("/{*path}", get(whoami))

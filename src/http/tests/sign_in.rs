@@ -213,7 +213,7 @@ async fn a_return_target_off_the_segment_falls_back_to_the_account_page() {
 /// A pod whose account holds [`PASSWORD`] and whose clock the test moves.
 async fn pod_at(now: crate::http::account::Clock) -> Fixture {
     let f = pod().await;
-    f.with_account(AccountState::new(NamedNode::new(OWNER).unwrap(), crate::account::Setup::closed()).with_clock(now))
+    f.with_account(AccountState::new(NamedNode::new(OWNER).unwrap(), crate::account::Setup::closed(), "https://pod.toph.so/").with_clock(now))
 }
 
 fn t0() -> std::time::SystemTime {

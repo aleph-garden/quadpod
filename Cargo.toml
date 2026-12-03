@@ -49,3 +49,4 @@ webauthn-rs = "0.6.2"
 [dev-dependencies]
 http-body-util = "0.1.4"
 tower = { version = "0.5.3", features = ["util"] }
+webauthn-authenticator-rs = { version = "0.6.2", features = ["softpasskey"] }

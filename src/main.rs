@@ -92,7 +92,7 @@ async fn main() {
         replay: Arc::new(InMemoryJtiReplayStore::new()),
         max_body_bytes: cfg.max_body_bytes,
         op_keys,
-        account: Arc::new(AccountState::new(cfg.owner_webid.clone(), setup)),
+        account: Arc::new(AccountState::new(cfg.owner_webid.clone(), setup, cfg.base_uri.root().graph_iri())),
     };
     quadpod::container::provision_root(state.store.as_ref(), &state.space.root())
         .await.expect("provision root container");

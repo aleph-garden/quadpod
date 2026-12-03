@@ -117,6 +117,29 @@ impl Setup {
         Ok(())
     }
 
+    /// Create the account with `passkey`, named `label`, when `presented`
+    /// is valid at `now`, and consume the token. The same lock as in
+    /// [`Setup::complete_with_password`] covers the token check, the check
+    /// that no credential exists and the write.
+    pub async fn complete_with_passkey(
+        &self,
+        store: &dyn SparqlStore,
+        presented: &str,
+        label: &str,
+        passkey: &webauthn_rs::prelude::Passkey,
+        now: SystemTime,
+    ) -> Result<(), SetupError> {
+        let mut state = self.state.lock().await;
+        Self::valid(&state, Some(presented), now)?;
+        if super::has_credential(store).await? {
+            *state = State::Closed;
+            return Err(SetupRefusal::Closed.into());
+        }
+        super::add_passkey(store, label, passkey).await?;
+        *state = State::Closed;
+        Ok(())
+    }
+
     fn valid(state: &State, presented: Option<&str>, now: SystemTime) -> Result<(), SetupRefusal> {
         let State::Open { token, expires } = state else {
             return Err(SetupRefusal::Closed);

@@ -8,7 +8,7 @@
 
 use std::{sync::Arc, time::SystemTime};
 
-use axum::{Router, routing::get, extract::{Query, State},
+use axum::{Router, routing::{get, post}, extract::{Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response}};
 
@@ -19,6 +19,7 @@ use crate::account::{self, AccountError, Setup, SetupError, SetupRefusal, Signed
 use crate::space::GraphName as _;
 
 pub(super) mod csrf;
+mod passkey;
 mod throttle;
 
 /// Where the pages read the current time. Tests replace it to move time
@@ -27,18 +28,33 @@ pub(super) type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
 
 /// What the pages under the segment share across requests: the owner's
 /// WebID, which every session signs in as, the setup state of this start,
-/// the throttle on failed sign-ins, and the clock. Held once per pod in
+/// the throttle on failed sign-ins, the WebAuthn relying party with the
+/// passkey ceremonies in progress, and the clock. Held once per pod in
 /// [`AppState`].
 pub struct AccountState {
     owner: NamedNode,
     setup: Setup,
     throttle: throttle::Throttle,
+    /// `None` when the base URI's host cannot be a relying party ID, which
+    /// turns passkeys off.
+    webauthn: Option<webauthn_rs::Webauthn>,
+    ceremonies: passkey::Ceremonies,
     clock: Clock,
 }
 
 impl AccountState {
-    pub fn new(owner: NamedNode, setup: Setup) -> Self {
-        Self { owner, setup, throttle: throttle::Throttle::default(), clock: Arc::new(SystemTime::now) }
+    /// The state for a pod whose owner is `owner`, whose setup is `setup`
+    /// and whose base URI is `base`. The relying party ID is the host of
+    /// `base` and the one origin a passkey ceremony accepts is its origin.
+    pub fn new(owner: NamedNode, setup: Setup, base: &str) -> Self {
+        Self {
+            owner,
+            setup,
+            throttle: throttle::Throttle::default(),
+            webauthn: passkey::relying_party(base),
+            ceremonies: passkey::Ceremonies::default(),
+            clock: Arc::new(SystemTime::now),
+        }
     }
 
     /// This state with `clock` in place of the system clock.
@@ -65,8 +81,11 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/.account", get(page).post(submit))
         .route("/.account/", get(home).post(submit))
         .route("/.account/setup", get(setup_page).post(setup_submit))
+        .route("/.account/setup/passkey/options", post(passkey::setup_options))
+        .route("/.account/setup/passkey", post(passkey::setup_passkey))
         .route("/.account/login", get(login_page).post(login_submit))
-        .route("/.account/logout", axum::routing::post(logout))
+        .route("/.account/logout", post(logout))
+        .route("/.account/passkey.js", get(passkey::script))
         .route("/.account/{*rest}", get(page).post(submit))
         .layer(axum::middleware::map_response(protect))
 }
@@ -128,7 +147,7 @@ struct SetupForm {
 /// account's first credential.
 async fn setup_page(State(st): State<AppState>, Query(q): Query<SetupQuery>) -> Response {
     match st.account.setup.check(q.token.as_deref(), st.account.now()).await {
-        Ok(()) => setup_form(StatusCode::OK, q.token.as_deref().unwrap_or_default(), None),
+        Ok(()) => setup_form(&st, StatusCode::OK, q.token.as_deref().unwrap_or_default(), None),
         Err(refusal) => setup_refusal(refusal),
     }
 }
@@ -144,17 +163,34 @@ async fn setup_submit(
     match st.account.setup.complete_with_password(st.store.as_ref(), &form.token, &form.password, now).await {
         Ok(()) => sign_in(&st, &headers, now, &on_pod(&st, "/.account/")).await,
         Err(SetupError::Refused(refusal)) => setup_refusal(refusal),
-        Err(SetupError::Password(e)) => setup_form(StatusCode::UNPROCESSABLE_ENTITY, &form.token, Some(&e.to_string())),
+        Err(SetupError::Password(e)) => setup_form(&st, StatusCode::UNPROCESSABLE_ENTITY, &form.token, Some(&e.to_string())),
         Err(SetupError::Account(e)) => super::internal_error(&e),
     }
 }
 
-/// The setup form for `token`, with `message` above it.
-fn setup_form(status: StatusCode, token: &str, message: Option<&str>) -> Response {
+/// The setup form for `token`, with `message` above it: a password, or a
+/// passkey when passkeys are on, creates the first credential.
+fn setup_form(st: &AppState, status: StatusCode, token: &str, message: Option<&str>) -> Response {
     let (csrf, cookie) = csrf::issue();
     let message = message.map(|m| format!("<p>{}</p>\n", escape(m))).unwrap_or_default();
-    // A passkey registration joins this page as a second way to create the
-    // first credential.
+    let passkey = if st.account.webauthn.is_some() {
+        format!(
+            r#"
+<form method="post" action="setup/passkey" data-passkey="create" data-options="setup/passkey/options">
+<input type="hidden" name="csrf" value="{csrf}">
+<input type="hidden" name="token" value="{token}">
+<input type="hidden" name="credential" value="">
+<label>Passkey name <input name="label" required></label>
+<button>Create account with a passkey</button>
+</form>
+<p data-passkey-status></p>
+<script src="passkey.js"></script>"#,
+            csrf = escape(&csrf),
+            token = escape(token),
+        )
+    } else {
+        String::new()
+    };
     let body = format!(
         r#"<h1>Set up your account</h1>
 {message}<form method="post" action="setup">
@@ -162,7 +198,7 @@ fn setup_form(status: StatusCode, token: &str, message: Option<&str>) -> Respons
 <input type="hidden" name="token" value="{token}">
 <label>Password <input type="password" name="password" minlength="15" maxlength="128" autocomplete="new-password" required></label>
 <button>Create account</button>
-</form>"#,
+</form>{passkey}"#,
         csrf = escape(&csrf),
         token = escape(token),
     );

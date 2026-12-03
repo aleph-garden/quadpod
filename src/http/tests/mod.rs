@@ -18,6 +18,7 @@ mod credentials;
 mod datasets;
 mod events;
 mod formats;
+mod passkey;
 mod paths;
 mod patch;
 mod rdf12;

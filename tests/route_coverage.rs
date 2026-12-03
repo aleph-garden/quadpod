@@ -90,6 +90,7 @@ async fn app() -> axum::Router {
         account: Arc::new(quadpod::http::AccountState::new(
             oxigraph::model::NamedNode::new("https://alice.example/card#me").unwrap(),
             quadpod::account::Setup::closed(),
+            "https://pod.toph.so/",
         )),
     })
 }

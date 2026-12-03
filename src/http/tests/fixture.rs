@@ -85,7 +85,9 @@ pub(super) async fn fixture_with_store_and_blobs(
         replay: replay.clone(),
         max_body_bytes,
         op_keys: None,
-        account: Arc::new(AccountState::new(NamedNode::new(OWNER).unwrap(), crate::account::Setup::closed())),
+        account: Arc::new(AccountState::new(
+            NamedNode::new(OWNER).unwrap(), crate::account::Setup::closed(), space.root().graph_iri(),
+        )),
     };
     Fixture {
         app: router(state.clone()), state, events, store, blobs, space, replay, max_body_bytes, idp, client,

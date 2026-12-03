@@ -1,11 +1,13 @@
 //! App approvals: one record in [`super::GRAPH`] per client ID the owner
 //! approved, with the time of approval.
 //!
-//! The authorization flow asks [`is_approved`] for the client ID of the app
-//! that sent the owner. When the app is not approved, the flow shows the
-//! consent page naming the client ID; approving there calls [`approve`], and
-//! declining writes nothing, so the next authorization asks again. The
-//! account page lists [`approvals`] and withdraws one with [`revoke`].
+//! These four functions are the interface to consent. The authorization
+//! flow asks [`is_approved`] for the client ID of the app that sent the
+//! signed-in owner. When the app is not approved, the flow shows the consent
+//! page naming the client ID; approving there calls [`approve`], and
+//! declining calls nothing and writes nothing, so the next authorization
+//! asks again. The account page lists [`approvals`] and withdraws one with
+//! [`revoke`].
 //!
 //! A record is keyed on the exact client ID string. Two client IDs that
 //! differ in any character, on the same host or not, are two apps.

@@ -49,7 +49,7 @@
 
 - [x] 8.1 Store, check and delete approvals keyed on the exact client ID, with the approval time; verify by tests including a second client ID on the same host
 - [x] 8.2 List approved apps on the account page and revoke them; verify by test that a revoked app reports as not approved
-- [ ] 8.3 Expose the consent check and the approve and decline actions as the interface the authorization flow calls, and note in issue #58 that it renders the consent page; verify the issue comment exists
+- [x] 8.3 Expose the consent check and the approve and decline actions as the interface the authorization flow calls, and note in issue #58 that it renders the consent page; verify the issue comment exists
 
 ## 9. Reset from the host
 

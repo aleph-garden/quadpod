@@ -22,7 +22,7 @@ const SH_VIOLATION: &str = "http://www.w3.org/ns/shacl#Violation";
 
 /// The predicates SHACL-SPARQL uses to embed a query in a shapes graph.
 ///
-/// `rudof_lib` pulls in `oxhttp` and `ShaclValidationMode::Native` does not
+/// `oxigraph` is built with `oxhttp` and `ShaclValidationMode::Native` does not
 /// disable SHACL-SPARQL, so a shape carrying `sh:sparql [ sh:select "…
 /// SERVICE <http://169.254.169.254/…> …" ]` makes this pod issue that request
 /// and echoes the response back as `sh:value` in the report, a blind write of
@@ -580,7 +580,7 @@ mod tests {
     /// SHACL-AF's `sh:SPARQLRule` names its query through `sh:construct`, not
     /// through `sh:sparql`/`sh:select`/`sh:ask`, a shape carrying one is just
     /// as capable of a `SERVICE`-based SSRF as `EVIL_SHAPE_SPARQL` above, and
-    /// stays safe today only because rudof 0.3.7 does not execute rules. That
+    /// stays safe today only because rudof 0.3.42 does not execute rules. That
     /// is an upstream property, not one this code enforces, so the refusal has
     /// to cover this predicate too rather than lean on it.
     const EVIL_SHAPE_SPARQL_RULE: &str = r#"

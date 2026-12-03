@@ -129,8 +129,8 @@ Only `blob::BlobKey` builds an object key.
     check: [ "$(rg -o 'reqwest::Client::(builder|new)' src | wc -l)" = 1 ]
 
 Every `SparqlEvaluator` disables the default HTTP `SERVICE` handler.
-    → `rudof_lib` pulls
-    `http-client` into the tree, which gives a bare `SparqlEvaluator::new()`
+    → `Cargo.toml` enables oxigraph's
+    `http-client` feature, which gives a bare `SparqlEvaluator::new()`
     a live `SERVICE` handler by default, a capability this pod's own
     server-authored queries never use and nothing here should be able to
     reach for. The compiler does not require the opt-out:

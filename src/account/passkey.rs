@@ -67,6 +67,29 @@ pub async fn passkeys(store: &dyn SparqlStore) -> Result<Vec<PasskeyRecord>, Acc
     solutions.iter().map(record).collect()
 }
 
+/// Replace the stored credential of the passkey record `id` with `passkey`,
+/// keeping its label and creation time. A sign-in stores the counter and
+/// backup state its assertion reported this way. Updating a record that no
+/// longer exists changes nothing.
+pub async fn update_passkey(
+    store: &dyn SparqlStore,
+    id: uuid::Uuid,
+    passkey: &Passkey,
+) -> Result<(), AccountError> {
+    let subject = format!("{PASSKEY_RECORD_PREFIX}{id}");
+    let credential = serde_json::to_string(passkey)
+        .map_err(|e| AccountError::Malformed(format!("passkey does not serialise: {e}")))?;
+    let credential = literal(credential);
+    store
+        .update(&format!(
+            "DELETE {{ GRAPH <{GRAPH}> {{ <{subject}> <{WEBAUTHN_CREDENTIAL}> ?old }} }} \
+             INSERT {{ GRAPH <{GRAPH}> {{ <{subject}> <{WEBAUTHN_CREDENTIAL}> {credential} }} }} \
+             WHERE {{ GRAPH <{GRAPH}> {{ <{subject}> <{RDF_TYPE}> <{PASSKEY}> ; <{WEBAUTHN_CREDENTIAL}> ?old }} }}"
+        ))
+        .await?;
+    Ok(())
+}
+
 /// Remove the passkey record `id`. Refused with
 /// [`AccountError::LastCredential`] when it is the account's only
 /// credential, and with [`AccountError::NoSuchCredential`] when no passkey
@@ -226,6 +249,25 @@ mod tests {
         let store = OxigraphStore::in_memory().unwrap();
         set_password(&store, "the quick brown fox jumps").await.unwrap();
         assert!(has_credential(&store).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn an_update_replaces_the_credential_and_keeps_label_and_time() {
+        let store = OxigraphStore::in_memory().unwrap();
+        let id = add_passkey(&store, "laptop", &test_passkey(1)).await.unwrap();
+        let other = add_passkey(&store, "phone", &test_passkey(2)).await.unwrap();
+        let before = passkeys(&store).await.unwrap();
+        let mut counted = json(&test_passkey(1));
+        counted["cred"]["counter"] = 7.into();
+        let counted: Passkey = serde_json::from_value(counted).unwrap();
+        update_passkey(&store, id, &counted).await.unwrap();
+        let after = passkeys(&store).await.unwrap();
+        assert_eq!(after.len(), 2);
+        assert_eq!((after[0].id, after[0].label.as_str()), (id, "laptop"));
+        assert_eq!(after[0].created, before[0].created);
+        assert_eq!(json(&after[0].passkey)["cred"]["counter"], 7);
+        assert_eq!(after[1].id, other);
+        assert_eq!(json(&after[1].passkey), json(&before[1].passkey));
     }
 
     // Two removals that each leave one credential behind cannot both run

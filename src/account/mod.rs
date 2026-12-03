@@ -30,7 +30,7 @@ mod reset;
 mod session;
 mod setup;
 
-pub use passkey::{add_passkey, passkeys, remove_passkey, PasskeyRecord};
+pub use passkey::{add_passkey, passkeys, remove_passkey, update_passkey, PasskeyRecord};
 #[cfg(test)]
 pub(crate) use passkey::test_passkey;
 pub use password::{

@@ -14,13 +14,6 @@ fn t0() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000)
 }
 
-/// A clock the test moves by hand.
-fn clock(at: SystemTime) -> (Arc<std::sync::Mutex<SystemTime>>, crate::http::account::Clock) {
-    let now = Arc::new(std::sync::Mutex::new(at));
-    let read = now.clone();
-    (now, Arc::new(move || *read.lock().unwrap()))
-}
-
 /// A pod started at `t0` without an account, its setup token [`TOKEN`].
 async fn pod(now: crate::http::account::Clock) -> Fixture {
     let setup = Setup::open(TOKEN.to_owned(), t0() + Duration::from_secs(60 * 60));
@@ -39,7 +32,7 @@ async fn set_up(b: &mut Browser, token: &str, password: &str) -> Page {
 
 #[tokio::test]
 async fn a_valid_token_and_password_create_the_account_and_sign_in() {
-    let (_, now) = clock(t0());
+    let (_, now) = test_clock(t0());
     let f = pod(now).await;
     let mut b = Browser::new(&f);
     let page = set_up(&mut b, TOKEN, PASSWORD).await;
@@ -55,7 +48,7 @@ async fn a_valid_token_and_password_create_the_account_and_sign_in() {
 
 #[tokio::test]
 async fn the_setup_page_escapes_what_it_echoes() {
-    let (_, now) = clock(t0());
+    let (_, now) = test_clock(t0());
     let f = pod(now).await;
     let page = Browser::new(&f).get(&format!("/.account/setup?token={TOKEN}")).await;
     assert!(page.body.starts_with("<!doctype html>"), "{}", page.body);
@@ -65,7 +58,7 @@ async fn the_setup_page_escapes_what_it_echoes() {
 
 #[tokio::test]
 async fn a_short_password_is_refused_naming_the_minimum_and_keeps_the_token() {
-    let (_, now) = clock(t0());
+    let (_, now) = test_clock(t0());
     let f = pod(now).await;
     let mut b = Browser::new(&f);
     let page = set_up(&mut b, TOKEN, "too short").await;
@@ -77,7 +70,7 @@ async fn a_short_password_is_refused_naming_the_minimum_and_keeps_the_token() {
 
 #[tokio::test]
 async fn an_expired_token_is_refused_saying_a_restart_issues_a_new_one() {
-    let (at, now) = clock(t0());
+    let (at, now) = test_clock(t0());
     let f = pod(now).await;
     let mut b = Browser::new(&f);
     let page = b.get(&format!("/.account/setup?token={TOKEN}")).await;
@@ -95,7 +88,7 @@ async fn an_expired_token_is_refused_saying_a_restart_issues_a_new_one() {
 
 #[tokio::test]
 async fn a_used_token_is_refused() {
-    let (_, now) = clock(t0());
+    let (_, now) = test_clock(t0());
     let f = pod(now).await;
     let mut b = Browser::new(&f);
     assert_eq!(set_up(&mut b, TOKEN, PASSWORD).await.status, StatusCode::SEE_OTHER);
@@ -113,7 +106,7 @@ async fn a_used_token_is_refused() {
 
 #[tokio::test]
 async fn a_token_from_a_previous_start_is_refused() {
-    let (_, now) = clock(t0());
+    let (_, now) = test_clock(t0());
     let f = pod(now).await;
     let mut b = Browser::new(&f);
     let previous = crate::account::random_token();
@@ -134,7 +127,7 @@ async fn a_start_with_an_account_refuses_every_setup_request() {
 
 #[tokio::test]
 async fn of_two_concurrent_submissions_exactly_one_wins() {
-    let (_, now) = clock(t0());
+    let (_, now) = test_clock(t0());
     let f = pod(now).await;
     let mut a = Browser::new(&f);
     let mut b = Browser::new(&f);

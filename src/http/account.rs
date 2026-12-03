@@ -19,6 +19,7 @@ use crate::account::{self, AccountError, Setup, SetupError, SetupRefusal, Signed
 use crate::space::GraphName as _;
 
 pub(super) mod csrf;
+mod throttle;
 
 /// Where the pages read the current time. Tests replace it to move time
 /// without waiting.
@@ -26,16 +27,18 @@ pub(super) type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
 
 /// What the pages under the segment share across requests: the owner's
 /// WebID, which every session signs in as, the setup state of this start,
-/// and the clock. Held once per pod in [`AppState`].
+/// the throttle on failed sign-ins, and the clock. Held once per pod in
+/// [`AppState`].
 pub struct AccountState {
     owner: NamedNode,
     setup: Setup,
+    throttle: throttle::Throttle,
     clock: Clock,
 }
 
 impl AccountState {
     pub fn new(owner: NamedNode, setup: Setup) -> Self {
-        Self { owner, setup, clock: Arc::new(SystemTime::now) }
+        Self { owner, setup, throttle: throttle::Throttle::default(), clock: Arc::new(SystemTime::now) }
     }
 
     /// This state with `clock` in place of the system clock.
@@ -233,11 +236,15 @@ async fn login_page(State(st): State<AppState>, headers: HeaderMap, Query(q): Qu
 /// failure answers [`SIGN_IN_FAILED`] and creates no session.
 async fn login_submit(
     State(st): State<AppState>,
+    Peer(peer): Peer,
     headers: HeaderMap,
     csrf::CsrfForm(form): csrf::CsrfForm<LoginForm>,
 ) -> Response {
     let now = st.account.now();
     let target = return_path(form.target.as_deref());
+    if let Err(wait) = st.account.throttle.admit(peer, now) {
+        return throttled(target, wait);
+    }
     // A password the rule refuses cannot be the account's, so it fails
     // without reaching the hasher.
     let matches = account::check_password(&form.password).is_ok()
@@ -248,6 +255,7 @@ async fn login_submit(
     if !matches {
         return login_form(StatusCode::FORBIDDEN, target, Some(SIGN_IN_FAILED));
     }
+    st.account.throttle.succeeded(peer);
     match signed_in(&st, &headers).await {
         Ok(Some(old)) => {
             if let Err(e) = account::end_session(st.store.as_ref(), &old.session_id_hash).await {
@@ -258,6 +266,31 @@ async fn login_submit(
         Err(e) => return super::internal_error(&e),
     }
     sign_in(&st, &headers, now, &on_pod(&st, target)).await
+}
+
+/// The refusal of a sign-in attempt inside its IP's throttle window, which
+/// ends after `wait`.
+fn throttled(target: &str, wait: std::time::Duration) -> Response {
+    // Whole seconds, rounded up, so a retry at the stated time is admitted.
+    let secs = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+    let message = format!("Too many failed sign-ins. Try again in {secs} seconds.");
+    let mut res = login_form(StatusCode::TOO_MANY_REQUESTS, target, Some(&message));
+    res.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(secs));
+    res
+}
+
+/// The client IP of a request, from the socket the pod accepted it on.
+/// `None` when the server runs without connection info, which only tests
+/// do.
+struct Peer(Option<std::net::IpAddr>);
+
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Peer {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, _: &S) -> Result<Self, Self::Rejection> {
+        let info = parts.extensions.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>();
+        Ok(Peer(info.map(|axum::extract::ConnectInfo(addr)| addr.ip())))
+    }
 }
 
 /// The sign-in form returning to `target`, with `message` above it.

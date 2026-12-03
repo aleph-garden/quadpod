@@ -31,7 +31,7 @@
 - [x] 5.2 Serve the sign-in page for the password: a new session ID on success, one uniform message on failure, cookie attributes `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/.account/`; verify by tests including the fixation scenario
 - [x] 5.3 Add sign-out of the current session; verify by test that the record is gone and the cookie cleared
 - [x] 5.4 Restrict post-sign-in redirects to paths under `/.account/`; verify by test with `https://evil.example/` as return target
-- [ ] 5.5 Add the per-IP throttle (1 s doubling, 15-minute cap, reset on success, global bucket for a loopback peer); verify by tests for the refusal window and that another IP still signs in
+- [x] 5.5 Add the per-IP throttle (1 s doubling, 15-minute cap, reset on success, global bucket for a loopback peer); verify by tests for the refusal window and that another IP still signs in
 
 ## 6. Passkeys
 

@@ -209,3 +209,49 @@ async fn a_return_target_off_the_segment_falls_back_to_the_account_page() {
         assert_eq!(page.location(), "https://pod.toph.so/.account/", "{target:?}");
     }
 }
+
+/// A pod whose account holds [`PASSWORD`] and whose clock the test moves.
+async fn pod_at(now: crate::http::account::Clock) -> Fixture {
+    let f = pod().await;
+    f.with_account(AccountState::new(NamedNode::new(OWNER).unwrap(), crate::account::Setup::closed()).with_clock(now))
+}
+
+fn t0() -> std::time::SystemTime {
+    std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000)
+}
+
+#[tokio::test]
+async fn after_a_failure_the_next_attempt_waits_and_is_not_checked() {
+    let (at, now) = test_clock(t0());
+    let f = pod_at(now).await;
+    let mut b = Browser::from(&f, "203.0.113.7:4711");
+    assert_eq!(sign_in(&mut b, "a wrong password of length").await.status, StatusCode::FORBIDDEN);
+    assert_eq!(sign_in(&mut b, "a wrong password of length").await.status, StatusCode::TOO_MANY_REQUESTS);
+    *at.lock().unwrap() += std::time::Duration::from_secs(1);
+    assert_eq!(sign_in(&mut b, "a wrong password of length").await.status, StatusCode::FORBIDDEN);
+    // Two consecutive failures: the right password inside the window is
+    // refused unchecked, and the page says when to retry.
+    let page = sign_in(&mut b, PASSWORD).await;
+    assert_eq!(page.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(page.headers[header::RETRY_AFTER], "2");
+    assert!(page.body.contains("2 seconds"), "{}", page.body);
+    assert!(b.cookie("qp_session").is_none());
+    *at.lock().unwrap() += std::time::Duration::from_secs(2);
+    assert_eq!(sign_in(&mut b, PASSWORD).await.status, StatusCode::SEE_OTHER);
+    // The success reset the delay to one second.
+    let mut again = Browser::from(&f, "203.0.113.7:4712");
+    assert_eq!(sign_in(&mut again, "a wrong password of length").await.status, StatusCode::FORBIDDEN);
+    *at.lock().unwrap() += std::time::Duration::from_secs(1);
+    assert_eq!(sign_in(&mut again, PASSWORD).await.status, StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn a_throttled_ip_does_not_keep_another_from_signing_in() {
+    let (_, now) = test_clock(t0());
+    let f = pod_at(now).await;
+    let mut attacker = Browser::from(&f, "203.0.113.7:4711");
+    assert_eq!(sign_in(&mut attacker, "a wrong password of length").await.status, StatusCode::FORBIDDEN);
+    assert_eq!(sign_in(&mut attacker, PASSWORD).await.status, StatusCode::TOO_MANY_REQUESTS);
+    let mut owner = Browser::from(&f, "[2001:db8::1]:443");
+    assert_eq!(sign_in(&mut owner, PASSWORD).await.status, StatusCode::SEE_OTHER);
+}

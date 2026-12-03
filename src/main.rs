@@ -114,7 +114,9 @@ async fn main() {
     });
     let listener = tokio::net::TcpListener::bind(cfg.listen).await.unwrap();
     tracing::info!("quadpod listening on {}", cfg.listen);
-    axum::serve(listener, router(state))
+    // The connection info carries the client IP the sign-in throttle keys on.
+    let app = router(state).into_make_service_with_connect_info::<std::net::SocketAddr>();
+    axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await
         .unwrap();

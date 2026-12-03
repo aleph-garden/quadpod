@@ -132,6 +132,13 @@ pub(super) async fn fixture_with_op() -> (Fixture, Arc<crate::op::KeySet>, std::
     (f, op, path)
 }
 
+/// A clock a test moves by hand, and the reader the pages call.
+pub(super) fn test_clock(at: SystemTime) -> (Arc<std::sync::Mutex<SystemTime>>, crate::http::account::Clock) {
+    let now = Arc::new(std::sync::Mutex::new(at));
+    let read = now.clone();
+    (now, Arc::new(move || *read.lock().unwrap()))
+}
+
 pub(super) fn now_unix() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64
 }

@@ -45,6 +45,11 @@ impl Browser {
         Self { app: f.app.clone(), jar: Vec::new(), peer: None }
     }
 
+    /// A browser whose requests arrive from `peer`, an `ip:port`.
+    pub(super) fn from(f: &Fixture, peer: &str) -> Self {
+        Self { peer: Some(peer.parse().unwrap()), ..Self::new(f) }
+    }
+
     pub(super) fn cookie(&self, name: &str) -> Option<&str> {
         self.jar.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
     }

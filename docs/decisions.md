@@ -412,6 +412,13 @@ RDF gives graph names no semantics, and the practical loss is real: repairing th
 co-reference costs a join through whatever the projection publishes about the mapping. That
 cost is accepted, because the alternative is a projection that reports triples nobody wrote.
 
+**A query interface excludes every `urn:quadpod:` graph.** The server keeps its own records
+in that namespace. No resource holds them, so no access-control decision covers them. The
+account graph, `urn:quadpod:account`, holds the owner's password hash, passkey credentials,
+session records and app approvals, and a query that reaches it leaks a credential to
+whoever runs it. The exclusion covers the whole namespace, so a graph the server adds to it
+is withheld from its first write.
+
 **What would reopen it.** A write interface that is not a projection: a second front end
 addressing the same resources LDP addresses, by the same identifiers, with the same
 conditional requests. That is not a view, and this decision would not apply to it.

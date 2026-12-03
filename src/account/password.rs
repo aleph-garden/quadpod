@@ -91,6 +91,13 @@ pub async fn verify_password(store: &dyn SparqlStore, password: &str) -> Result<
     .map_err(|e| AccountError::Hashing(e.to_string()))?
 }
 
+/// Remove the account's password. Refused with
+/// [`AccountError::LastCredential`] when the account holds no passkey, and
+/// with [`AccountError::NoSuchCredential`] when it holds no password.
+pub async fn remove_password(store: &dyn SparqlStore) -> Result<(), AccountError> {
+    super::remove_credential(store, PASSWORD_RECORD).await
+}
+
 /// Whether the account holds a password.
 pub async fn has_password(store: &dyn SparqlStore) -> Result<bool, AccountError> {
     Ok(store

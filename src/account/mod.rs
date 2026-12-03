@@ -24,21 +24,35 @@ pub fn random_token() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
+mod passkey;
 mod password;
 
-pub use password::{check_password, has_password, set_password, verify_password, PasswordError};
+pub use passkey::{add_passkey, passkeys, remove_passkey, PasskeyRecord};
+pub use password::{
+    check_password, has_password, remove_password, set_password, verify_password, PasswordError,
+};
 
-use crate::store::StoreError;
+use crate::store::{SparqlStore, StoreError};
 
 /// The account vocabulary. Each term is an IRI in [`GRAPH`]'s own namespace, so
 /// no resource on the pod can use one by accident.
 const RDF_TYPE: &str = crate::container::RDF_TYPE;
 const PASSWORD: &str = "urn:quadpod:account#Password";
 const PHC: &str = "urn:quadpod:account#phc";
+const PASSKEY: &str = "urn:quadpod:account#Passkey";
+const WEBAUTHN_CREDENTIAL: &str = "urn:quadpod:account#webauthnCredential";
+const LABEL: &str = "urn:quadpod:account#label";
+const CREATED: &str = "urn:quadpod:account#created";
 
 /// The subject of the password record. The account holds at most one
 /// password, so the subject is fixed.
 const PASSWORD_RECORD: &str = "urn:quadpod:account:password";
+
+/// The prefix of a passkey record's subject; the record ID completes it.
+const PASSKEY_RECORD_PREFIX: &str = "urn:quadpod:account:passkey:";
+
+/// The types a credential record carries, as a SPARQL `VALUES` body.
+const CREDENTIAL_TYPES: &str = "<urn:quadpod:account#Password> <urn:quadpod:account#Passkey>";
 
 /// Why an account operation failed.
 #[derive(Debug, thiserror::Error)]
@@ -54,4 +68,53 @@ pub enum AccountError {
     /// A stored record does not have the shape this module writes.
     #[error("malformed account record: {0}")]
     Malformed(String),
+    /// The credential to remove does not exist.
+    #[error("no such credential")]
+    NoSuchCredential,
+    /// The credential to remove is the account's only one.
+    #[error("the account's last credential cannot be removed")]
+    LastCredential,
+}
+
+/// Whether the account holds any credential, a password or a passkey.
+pub async fn has_credential(store: &dyn SparqlStore) -> Result<bool, AccountError> {
+    Ok(store
+        .ask(&format!(
+            "ASK {{ GRAPH <{GRAPH}> {{ ?s <{RDF_TYPE}> ?t VALUES ?t {{ {CREDENTIAL_TYPES} }} }} }}"
+        ))
+        .await?)
+}
+
+/// Serialises every credential removal, so two removals cannot both see the
+/// other's credential and leave the account with none. A process-wide lock
+/// covers the whole store because one process holds a store at a time
+/// (`docs/decisions.md`, ADR-7). Its ceiling: removals on different stores
+/// in one process, which only tests have, wait for each other too.
+static REMOVAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Delete the credential record `subject`, unless it is the account's last
+/// credential.
+async fn remove_credential(store: &dyn SparqlStore, subject: &str) -> Result<(), AccountError> {
+    let _removal = REMOVAL.lock().await;
+    let exists = store
+        .ask(&format!(
+            "ASK {{ GRAPH <{GRAPH}> {{ <{subject}> <{RDF_TYPE}> ?t VALUES ?t {{ {CREDENTIAL_TYPES} }} }} }}"
+        ))
+        .await?;
+    if !exists {
+        return Err(AccountError::NoSuchCredential);
+    }
+    let another = store
+        .ask(&format!(
+            "ASK {{ GRAPH <{GRAPH}> {{ ?s <{RDF_TYPE}> ?t VALUES ?t {{ {CREDENTIAL_TYPES} }} \
+             FILTER (?s != <{subject}>) }} }}"
+        ))
+        .await?;
+    if !another {
+        return Err(AccountError::LastCredential);
+    }
+    store
+        .update(&format!("DELETE WHERE {{ GRAPH <{GRAPH}> {{ <{subject}> ?p ?o }} }}"))
+        .await?;
+    Ok(())
 }

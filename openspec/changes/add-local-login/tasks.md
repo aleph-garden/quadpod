@@ -16,7 +16,7 @@
 ## 3. Credentials
 
 - [x] 3.1 Store and read the password hash (Argon2id, OWASP baseline, blocking pool) and enforce the 15 to 128 code point rule; verify by tests for length bounds, a 40-character passphrase, and that the store holds a PHC string and never the password
-- [ ] 3.2 Store, list and delete passkey records (serialised credential, label, creation time); verify by test that records round-trip and that removing the last credential is refused
+- [x] 3.2 Store, list and delete passkey records (serialised credential, label, creation time); verify by test that records round-trip and that removing the last credential is refused
 - [ ] 3.3 Verify by test that an owner reading every resource through LDP with full rights sees no hash, passkey material or session ID
 
 ## 4. Setup

@@ -350,3 +350,51 @@ async fn ending_a_session_without_the_csrf_token_keeps_it() {
     assert_eq!(page.status, StatusCode::FORBIDDEN);
     assert_eq!(session_hash(&f, &phone).await, hash);
 }
+
+const APP: &str = "https://app.example/id";
+
+/// The apps section of the account page `b` loads.
+async fn apps_section(b: &mut Browser) -> String {
+    let body = b.get("/.account/").await.body;
+    body[body.find("<h2>Apps</h2>").unwrap()..].to_owned()
+}
+
+#[tokio::test]
+async fn the_apps_section_lists_each_approved_app_with_its_approval_time() {
+    let (f, _) = pod().await;
+    let mut b = signed_in_at(&f, t0()).await;
+    assert!(apps_section(&mut b).await.contains("No app is approved."));
+    crate::account::approve(f.store.as_ref(), APP, t0()).await.unwrap();
+    crate::account::approve(f.store.as_ref(), "https://other.example/app?a=1&b=2", t0()).await.unwrap();
+    let apps = apps_section(&mut b).await;
+    assert!(apps.contains("https://app.example/id, approved 2027-01-15T08:00:00Z"), "{apps}");
+    assert!(apps.contains("https://other.example/app?a=1&amp;b=2, approved 2027-01-15T08:00:00Z"), "{apps}");
+    assert_eq!(apps.matches(r#"action="apps/revoke""#).count(), 2, "{apps}");
+}
+
+#[tokio::test]
+async fn a_revoked_app_reports_not_approved_and_needs_no_fresh_sign_in() {
+    let (f, at) = pod().await;
+    crate::account::approve(f.store.as_ref(), APP, t0()).await.unwrap();
+    crate::account::approve(f.store.as_ref(), "https://app.example/other-id", t0()).await.unwrap();
+    let mut b = signed_in_at(&f, t0()).await;
+    *at.lock().unwrap() += TWO_HOURS;
+    let csrf = b.get("/.account/").await.field("csrf");
+    let page = b.post("/.account/apps/revoke", &[("csrf", &csrf), ("client_id", APP)]).await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    assert_eq!(page.location(), "https://pod.toph.so/.account/");
+    assert!(!crate::account::is_approved(f.store.as_ref(), APP).await.unwrap());
+    assert!(crate::account::is_approved(f.store.as_ref(), "https://app.example/other-id").await.unwrap());
+    let apps = apps_section(&mut b).await;
+    assert!(!apps.contains("https://app.example/id,"), "{apps}");
+}
+
+#[tokio::test]
+async fn revoking_without_the_csrf_token_keeps_the_approval() {
+    let (f, _) = pod().await;
+    crate::account::approve(f.store.as_ref(), APP, t0()).await.unwrap();
+    let mut b = signed_in_at(&f, t0()).await;
+    let page = b.post("/.account/apps/revoke", &[("client_id", APP)]).await;
+    assert_eq!(page.status, StatusCode::FORBIDDEN);
+    assert!(crate::account::is_approved(f.store.as_ref(), APP).await.unwrap());
+}

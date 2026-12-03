@@ -93,6 +93,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/.account/passkey", post(passkey::add_passkey))
         .route("/.account/passkey/remove", post(remove_passkey))
         .route("/.account/sessions/end", post(end_session))
+        .route("/.account/apps/revoke", post(revoke_app))
         .route("/.account/{*rest}", get(page).post(submit))
         .layer(axum::middleware::map_response(protect))
 }
@@ -157,13 +158,17 @@ fn sign_in_first(st: &AppState) -> Response {
 /// apps.
 async fn account_page(st: &AppState, s: &SignedIn, status: StatusCode, message: Option<&str>) -> Response {
     let store = st.store.as_ref();
-    let (has_password, passkeys, sessions) = match (
-        account::has_password(store).await,
-        account::passkeys(store).await,
-        account::sessions(store, st.account.now()).await,
-    ) {
-        (Ok(p), Ok(k), Ok(s)) => (p, k, s),
-        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return super::internal_error(&e),
+    let records = async {
+        Ok::<_, AccountError>((
+            account::has_password(store).await?,
+            account::passkeys(store).await?,
+            account::sessions(store, st.account.now()).await?,
+            account::approvals(store).await?,
+        ))
+    };
+    let (has_password, passkeys, sessions, approvals) = match records.await {
+        Ok(records) => records,
+        Err(e) => return super::internal_error(&e),
     };
     let csrf = escape(&s.csrf);
     let message = message.map(|m| format!("<p>{}</p>\n", escape(m))).unwrap_or_default();
@@ -208,6 +213,27 @@ async fn account_page(st: &AppState, s: &SignedIn, status: StatusCode, message: 
             )
         })
         .collect();
+    let apps: String = if approvals.is_empty() {
+        "<p>No app is approved.</p>".to_owned()
+    } else {
+        let items: String = approvals
+            .iter()
+            .map(|a| {
+                format!(
+                    r#"<li>{client_id}, approved {approved}
+<form method="post" action="apps/revoke">
+<input type="hidden" name="csrf" value="{csrf}">
+<input type="hidden" name="client_id" value="{client_id}">
+<button>Revoke</button>
+</form></li>
+"#,
+                    client_id = escape(&a.client_id),
+                    approved = escape(&a.approved),
+                )
+            })
+            .collect();
+        format!("<ul>\n{items}</ul>")
+    };
     let add_passkey = if st.account.webauthn.is_some() {
         format!(
             r#"
@@ -243,7 +269,8 @@ async fn account_page(st: &AppState, s: &SignedIn, status: StatusCode, message: 
 <h2>Sessions</h2>
 <ul>
 {sessions}</ul>
-<h2>Apps</h2>"#,
+<h2>Apps</h2>
+{apps}"#,
         webid = escape(s.webid.as_str()),
     );
     html(status, "Account", &body)
@@ -621,6 +648,28 @@ async fn end_session(
         Err(AccountError::Malformed(_)) => {
             account_page(&st, &s, StatusCode::BAD_REQUEST, Some("The pod holds no such session.")).await
         }
+        Err(e) => super::internal_error(&e),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct RevokeAppForm {
+    client_id: String,
+}
+
+/// Revoke the approval of the app `client_id`, so its next authorization
+/// asks for consent again, and send the browser back to the account page.
+/// Any session may revoke, however long ago it signed in.
+async fn revoke_app(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    csrf::CsrfForm(form): csrf::CsrfForm<RevokeAppForm>,
+) -> Response {
+    if let Err(res) = owner(&st, &headers).await {
+        return res;
+    }
+    match account::revoke(st.store.as_ref(), &form.client_id).await {
+        Ok(()) => see_other(&on_pod(&st, "/.account/")),
         Err(e) => super::internal_error(&e),
     }
 }

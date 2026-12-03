@@ -23,3 +23,35 @@ pub fn random_token() -> String {
     getrandom::fill(&mut bytes).expect("the operating system supplies random bytes");
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
+
+mod password;
+
+pub use password::{check_password, has_password, set_password, verify_password, PasswordError};
+
+use crate::store::StoreError;
+
+/// The account vocabulary. Each term is an IRI in [`GRAPH`]'s own namespace, so
+/// no resource on the pod can use one by accident.
+const RDF_TYPE: &str = crate::container::RDF_TYPE;
+const PASSWORD: &str = "urn:quadpod:account#Password";
+const PHC: &str = "urn:quadpod:account#phc";
+
+/// The subject of the password record. The account holds at most one
+/// password, so the subject is fixed.
+const PASSWORD_RECORD: &str = "urn:quadpod:account:password";
+
+/// Why an account operation failed.
+#[derive(Debug, thiserror::Error)]
+pub enum AccountError {
+    #[error(transparent)]
+    Password(#[from] PasswordError),
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    /// Hashing or verifying did not complete. Carries the reason, never the
+    /// password.
+    #[error("password hashing failed: {0}")]
+    Hashing(String),
+    /// A stored record does not have the shape this module writes.
+    #[error("malformed account record: {0}")]
+    Malformed(String),
+}

@@ -88,18 +88,17 @@ pub async fn reset(store: &dyn SparqlStore) -> Result<ResetReport, AccountError>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::account::{add_passkey, has_credential, set_password, test_passkey, GRAPH, RDF_TYPE};
+    use crate::account::{add_passkey, approve, has_credential, is_approved, set_password, test_passkey, GRAPH, RDF_TYPE};
 
     fn temp_dir() -> std::path::PathBuf {
         std::env::temp_dir().join(format!("quadpod-reset-{}", uuid::Uuid::new_v4()))
     }
 
-    /// A record of a kind `reset` leaves alone, standing for an app
-    /// approval.
-    const KEPT: &str = "urn:quadpod:account:kept";
+    /// The client ID of the app approval [`populate`] records.
+    const APP: &str = "https://app.example/id";
 
-    /// A store holding a password, two passkeys, one session and one record
-    /// of another kind.
+    /// A store holding a password, two passkeys, one session and one app
+    /// approval.
     async fn populate(store: &dyn SparqlStore) {
         set_password(store, "the quick brown fox jumps").await.unwrap();
         add_passkey(store, "a", &test_passkey(1)).await.unwrap();
@@ -108,13 +107,13 @@ mod tests {
             .update(&format!(
                 "INSERT DATA {{ GRAPH <{GRAPH}> {{ \
                    <urn:quadpod:account:session:1> <{RDF_TYPE}> <{}> . \
-                   <urn:quadpod:account:session:1> <urn:quadpod:account#lastUse> \"x\" . \
-                   <{KEPT}> <{RDF_TYPE}> <urn:quadpod:account#Kept> \
+                   <urn:quadpod:account:session:1> <urn:quadpod:account#lastUse> \"x\" \
                  }} }}",
                 super::super::SESSION,
             ))
             .await
             .unwrap();
+        approve(store, APP, std::time::SystemTime::UNIX_EPOCH).await.unwrap();
     }
 
     async fn triples_in_graph(store: &dyn SparqlStore) -> usize {
@@ -126,18 +125,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reset_deletes_credentials_and_sessions_and_keeps_the_rest() {
+    async fn reset_deletes_credentials_and_sessions_and_keeps_app_approvals() {
         let store = OxigraphStore::in_memory().unwrap();
         populate(&store).await;
         let report = reset(&store).await.unwrap();
         assert_eq!(report, ResetReport { passwords: 1, passkeys: 2, sessions: 1 });
         assert!(!has_credential(&store).await.unwrap());
+        assert!(is_approved(&store, APP).await.unwrap(), "the app approval is gone");
         let left = store
-            .query_solutions(&format!("SELECT ?s WHERE {{ GRAPH <{GRAPH}> {{ ?s ?p ?o }} }}"))
+            .query_solutions(&format!("SELECT DISTINCT ?s WHERE {{ GRAPH <{GRAPH}> {{ ?s ?p ?o }} }}"))
             .await
             .unwrap();
-        let left: Vec<String> = left.iter().map(|s| s.get("s").unwrap().to_string()).collect();
-        assert_eq!(left, [format!("<{KEPT}>")], "only the other record stays");
+        assert_eq!(left.len(), 1, "only the approval record stays");
     }
 
     #[tokio::test]

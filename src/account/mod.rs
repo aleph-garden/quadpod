@@ -24,12 +24,14 @@ pub fn random_token() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
+mod consent;
 mod passkey;
 mod password;
 mod reset;
 mod session;
 mod setup;
 
+pub use consent::{approvals, approve, is_approved, revoke, Approval};
 pub use passkey::{add_passkey, passkeys, remove_passkey, update_passkey, PasskeyRecord};
 #[cfg(test)]
 pub(crate) use passkey::test_passkey;
@@ -85,6 +87,9 @@ pub enum AccountError {
     /// The credential to remove is the account's only one.
     #[error("the account's last credential cannot be removed")]
     LastCredential,
+    /// A client ID to approve is no absolute IRI.
+    #[error("a client ID is an absolute IRI, got {0:?}")]
+    ClientId(String),
 }
 
 /// Whether the account holds any credential, a password or a passkey.

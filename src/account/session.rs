@@ -177,7 +177,7 @@ fn string_literal(value: &str) -> sparql::Literal {
     sparql::Literal::new(&oxigraph::model::Literal::new_simple_literal(value))
 }
 
-fn date_time_literal(t: SystemTime) -> sparql::Literal {
+pub(super) fn date_time_literal(t: SystemTime) -> sparql::Literal {
     sparql::Literal::new(&oxigraph::model::Literal::new_typed_literal(date_time(t), xsd::DATE_TIME))
 }
 

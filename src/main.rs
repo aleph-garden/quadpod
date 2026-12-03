@@ -101,10 +101,20 @@ async fn main() {
 /// Runs `quadpod owner …` and returns the process exit code.
 async fn owner(command: OwnerCommand) -> i32 {
     match command {
-        OwnerCommand::Reset(_) => {
-            eprintln!("quadpod owner reset: not available in this build");
-            2
-        }
+        OwnerCommand::Reset(args) => match quadpod::account::reset_store(&args.rdf_store).await {
+            Ok(r) => {
+                println!(
+                    "deleted {} password(s), {} passkey(s) and {} session(s); \
+                     the next start logs a setup URL",
+                    r.passwords, r.passkeys, r.sessions,
+                );
+                0
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                1
+            }
+        },
     }
 }
 

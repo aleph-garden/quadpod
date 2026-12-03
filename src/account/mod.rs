@@ -26,6 +26,7 @@ pub fn random_token() -> String {
 
 mod passkey;
 mod password;
+mod reset;
 
 pub use passkey::{add_passkey, passkeys, remove_passkey, PasskeyRecord};
 #[cfg(test)]
@@ -33,6 +34,7 @@ pub(crate) use passkey::test_passkey;
 pub use password::{
     check_password, has_password, remove_password, set_password, verify_password, PasswordError,
 };
+pub use reset::{reset, reset_store, ResetError, ResetReport};
 
 use crate::store::{SparqlStore, StoreError};
 
@@ -45,6 +47,9 @@ const PASSKEY: &str = "urn:quadpod:account#Passkey";
 const WEBAUTHN_CREDENTIAL: &str = "urn:quadpod:account#webauthnCredential";
 const LABEL: &str = "urn:quadpod:account#label";
 const CREATED: &str = "urn:quadpod:account#created";
+/// The type every session record carries. `reset` deletes every record of
+/// this type.
+const SESSION: &str = "urn:quadpod:account#Session";
 
 /// The subject of the password record. The account holds at most one
 /// password, so the subject is fixed.

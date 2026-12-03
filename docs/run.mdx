@@ -53,7 +53,7 @@ the details.
 
 ### The pod as its own issuer
 
-<Status label="Prototype" checked="2026-09-22">Turning it on publishes keys and a discovery document and offers no login or token endpoint, so no client can obtain a token from the pod yet.</Status>
+<Status label="Prototype" checked="2026-09-22">Turning it on publishes keys and a discovery document and offers no authorization or token endpoint, so no client can obtain a token from the pod yet.</Status>
 
 `--op-signing-keys <file>` turns on the OP, the OpenID Provider part of the pod
 ([ADR-9](decisions.md#adr-9-the-pod-issues-the-credentials-it-verifies)). With it set, the
@@ -154,9 +154,36 @@ private key material and nothing else can recreate it. If it is lost, the pod ge
 key at the next start, and every token signed with the old one stops verifying. Keep it apart
 from the store backups, with tighter access, the way you would keep a TLS private key.
 
+## Create the owner's account
+
+<Status label="Prototype" checked="2026-12-03">Tests cover the setup URL in the log, the setup page and password sign-in through the router. The pages are minimal HTML, and passkeys are not offered yet.</Status>
+
+The owner signs in to the pod's own pages under `/.account/` with a password. A start that
+finds no account in the store logs one line at `WARN` with a setup URL:
+
+```
+no account exists yet; create it within 60 minutes at https://pod.example/.account/setup?token=…
+```
+
+Open that URL, choose a password of 15 to 128 characters, and the pod creates the account,
+signs you in and shows the account page. The URL works once. After that, sign in at
+`/.account/login`.
+
+The token in the URL is kept in the pod's memory and nowhere else. It expires 60 minutes
+after the start that logged it, and every start replaces it, so a URL from an earlier start
+is refused. A pod that is still waiting for setup after 60 minutes needs a restart to log a
+new URL. A start that finds an account logs no URL, and the setup page refuses every request.
+
+With `--rdf-store memory` the account is gone on every restart, so every start logs a new
+setup URL. That suits development; a deployment keeps the store on disk.
+
+Anyone who can read the pod's log can read the setup URL while it is valid. On a pod with
+one owner, reading the log takes access to the host, which is the access the reset below
+takes too.
+
 ## Recover the owner's account
 
-<Status label="Prototype" checked="2026-12-03">Unit tests run `owner reset` against a stopped and a held RocksDB store. The setup URL at the next start is specified, and the pod does not log one yet.</Status>
+<Status label="Prototype" checked="2026-12-03">Unit tests run `owner reset` against a stopped and a held RocksDB store, and a test reads the setup URL from the log of a start without an account.</Status>
 
 The owner signs in to the pod with a password or a passkey. When all of them are lost, reset
 the account from the host:

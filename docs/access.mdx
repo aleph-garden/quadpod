@@ -95,6 +95,30 @@ network the owner controls, and what would have to hold if it were added: opt-in
 deployment, short token lifetimes, and the authentication mode visible in logs. Today the
 pod refuses every `Bearer` credential.
 
+## The owner's sign-in
+
+<Status label="Prototype" checked="2026-12-03">Setup, password sign-in and sign-out work, and no endpoint turns a signed-in session into a token for a client yet.</Status>
+
+The pod serves its own pages under `/.account/`: setup, sign-in and the account page. They
+authenticate by cookie, and the DPoP checks above do not apply to them. A signed-in session
+grants no access to any resource: reading and writing data still takes an access token and
+a DPoP proof, which the authorization endpoint ([issue #58](https://github.com/aleph-garden/quadpod/issues/58))
+will issue to apps the owner signed in to.
+
+The account belongs to `--owner-webid` and nobody else; the pod offers no registration. The
+first start without an account logs a one-time setup URL, which [Run a
+pod](/quadpod/docs/run/) describes along with recovery from the host.
+
+- A session lasts 7 days after its last use and 30 days after sign-in, whichever ends first.
+  The cookie is `HttpOnly`, `Secure` and `SameSite=Lax` and is sent only to `/.account/`.
+- The store holds the SHA-256 hash of each session ID and never the ID itself.
+- After a failed sign-in, the next attempt from the same client IP waits 1 second, and
+  each further failure doubles the wait up to 15 minutes. A successful sign-in resets it.
+  The account never locks. Behind a reverse proxy every client arrives from loopback, so
+  all of them share one wait.
+- No password hash, passkey or session record is reachable through any LDP request,
+  whatever the ACLs grant.
+
 ## The root ACL
 
 <Status label="Prototype" checked="2026-09-22">`--reset-root-acl` overwrites the whole root ACL, so every share you made at the root is gone after it and has to be written again.</Status>

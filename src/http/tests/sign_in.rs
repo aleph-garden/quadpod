@@ -168,3 +168,44 @@ async fn a_sign_out_without_the_csrf_token_keeps_the_session() {
     assert_eq!(page.status, StatusCode::FORBIDDEN);
     assert!(session_of(&f, &b).await.is_some());
 }
+
+/// The URL-encoded form of `s`, for a query parameter.
+fn encoded(s: &str) -> String {
+    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
+}
+
+#[tokio::test]
+async fn a_return_target_under_the_segment_is_where_sign_in_goes() {
+    let f = pod().await;
+    let target = "/.account/authorize?client_id=https%3A%2F%2Fapp.example%2Fid";
+    let mut b = Browser::new(&f);
+    let page = sign_in_at(&mut b, &format!("/.account/login?return={}", encoded(target)), PASSWORD).await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    assert_eq!(page.location(), format!("https://pod.toph.so{target}"));
+    // A signed-in browser opening the sign-in page goes there too.
+    let page = b.get(&format!("/.account/login?return={}", encoded("/.account/sessions"))).await;
+    assert_eq!(page.location(), "https://pod.toph.so/.account/sessions");
+}
+
+#[tokio::test]
+async fn a_return_target_off_the_segment_falls_back_to_the_account_page() {
+    for target in [
+        "https://evil.example/",
+        "//evil.example/",
+        "/\\evil.example/",
+        "/.account/../x",
+        "/.account/%2e%2e/x",
+        "/.account/./../x",
+        "/.account/..",
+        "/.accounts/x",
+        "/notes/",
+        "javascript:alert(1)",
+        "/.account/\nSet-Cookie: x=y",
+    ] {
+        let f = pod().await;
+        let mut b = Browser::new(&f);
+        let page = sign_in_at(&mut b, &format!("/.account/login?return={}", encoded(target)), PASSWORD).await;
+        assert_eq!(page.status, StatusCode::SEE_OTHER, "{target:?}: {}", page.body);
+        assert_eq!(page.location(), "https://pod.toph.so/.account/", "{target:?}");
+    }
+}

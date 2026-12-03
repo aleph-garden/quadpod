@@ -139,7 +139,7 @@ async fn setup_submit(
 ) -> Response {
     let now = st.account.now();
     match st.account.setup.complete_with_password(st.store.as_ref(), &form.token, &form.password, now).await {
-        Ok(()) => sign_in(&st, &headers, now, &account_page(&st)).await,
+        Ok(()) => sign_in(&st, &headers, now, &on_pod(&st, "/.account/")).await,
         Err(SetupError::Refused(refusal)) => setup_refusal(refusal),
         Err(SetupError::Password(e)) => setup_form(StatusCode::UNPROCESSABLE_ENTITY, &form.token, Some(&e.to_string())),
         Err(SetupError::Account(e)) => super::internal_error(&e),
@@ -180,22 +180,56 @@ fn setup_refusal(refusal: SetupRefusal) -> Response {
 const SIGN_IN_FAILED: &str = "Sign-in failed.";
 
 #[derive(serde::Deserialize)]
+struct LoginQuery {
+    #[serde(rename = "return")]
+    target: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
 struct LoginForm {
     password: String,
+    #[serde(rename = "return")]
+    target: Option<String>,
+}
+
+/// The page to return to after sign-in, as a path with an optional query:
+/// `requested` when it names a path under `/.account/` that a browser
+/// resolves to itself, the account page otherwise. The path admits only
+/// unreserved characters and no `.` or `..` segment, so neither a
+/// percent-encoded dot nor a backslash can lead a browser out of the
+/// segment; the query admits visible ASCII except `#` and `\`.
+fn return_path(requested: Option<&str>) -> &str {
+    let valid = |r: &str| {
+        let (path, query) = r.split_once('?').unwrap_or((r, ""));
+        let Some(rest) = path.strip_prefix("/.account/") else {
+            return false;
+        };
+        rest.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~/".contains(&b))
+            && rest.split('/').all(|segment| segment != "." && segment != "..")
+            && query.bytes().all(|b| b.is_ascii_graphic() && b != b'#' && b != b'\\')
+    };
+    requested.filter(|r| valid(r)).unwrap_or("/.account/")
+}
+
+/// The absolute URL of `path`, a path under `/.account/`, on the pod's own
+/// origin.
+fn on_pod(st: &AppState, path: &str) -> String {
+    format!("{}{}", st.space.root().graph_iri(), &path[1..])
 }
 
 /// The sign-in page. A browser that is signed in already goes on to the
-/// account page.
-async fn login_page(State(st): State<AppState>, headers: HeaderMap) -> Response {
+/// page it asked to return to.
+async fn login_page(State(st): State<AppState>, headers: HeaderMap, Query(q): Query<LoginQuery>) -> Response {
+    let target = return_path(q.target.as_deref());
     match signed_in(&st, &headers).await {
-        Ok(Some(_)) => see_other(&account_page(&st)),
-        Ok(None) => login_form(StatusCode::OK, None),
+        Ok(Some(_)) => see_other(&on_pod(&st, target)),
+        Ok(None) => login_form(StatusCode::OK, target, None),
         Err(e) => super::internal_error(&e),
     }
 }
 
 /// A password sign-in. Success creates a new session, ends the one the
-/// browser presented, if any, and sends it to the account page. Every
+/// browser presented, if any, and sends it to its [`return_path`]. Every
 /// failure answers [`SIGN_IN_FAILED`] and creates no session.
 async fn login_submit(
     State(st): State<AppState>,
@@ -203,6 +237,7 @@ async fn login_submit(
     csrf::CsrfForm(form): csrf::CsrfForm<LoginForm>,
 ) -> Response {
     let now = st.account.now();
+    let target = return_path(form.target.as_deref());
     // A password the rule refuses cannot be the account's, so it fails
     // without reaching the hasher.
     let matches = account::check_password(&form.password).is_ok()
@@ -211,7 +246,7 @@ async fn login_submit(
             Err(e) => return super::internal_error(&e),
         };
     if !matches {
-        return login_form(StatusCode::FORBIDDEN, Some(SIGN_IN_FAILED));
+        return login_form(StatusCode::FORBIDDEN, target, Some(SIGN_IN_FAILED));
     }
     match signed_in(&st, &headers).await {
         Ok(Some(old)) => {
@@ -222,11 +257,11 @@ async fn login_submit(
         Ok(None) => {}
         Err(e) => return super::internal_error(&e),
     }
-    sign_in(&st, &headers, now, &account_page(&st)).await
+    sign_in(&st, &headers, now, &on_pod(&st, target)).await
 }
 
-/// The sign-in form, with `message` above it.
-fn login_form(status: StatusCode, message: Option<&str>) -> Response {
+/// The sign-in form returning to `target`, with `message` above it.
+fn login_form(status: StatusCode, target: &str, message: Option<&str>) -> Response {
     let (csrf, cookie) = csrf::issue();
     let message = message.map(|m| format!("<p>{}</p>\n", escape(m))).unwrap_or_default();
     // Passkey sign-in joins this page beside the password form.
@@ -234,10 +269,12 @@ fn login_form(status: StatusCode, message: Option<&str>) -> Response {
         r#"<h1>Sign in</h1>
 {message}<form method="post" action="login">
 <input type="hidden" name="csrf" value="{csrf}">
+<input type="hidden" name="return" value="{target}">
 <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
 <button>Sign in</button>
 </form>"#,
         csrf = escape(&csrf),
+        target = escape(target),
     );
     let mut res = html(status, "Sign in", &body);
     res.headers_mut().append(header::SET_COOKIE, cookie);
@@ -260,7 +297,7 @@ async fn logout(
         Ok(None) => {}
         Err(e) => return super::internal_error(&e),
     }
-    let mut res = see_other(&format!("{}.account/login", st.space.root().graph_iri()));
+    let mut res = see_other(&on_pod(&st, "/.account/login"));
     res.headers_mut().append(
         header::SET_COOKIE,
         HeaderValue::from_str(&format!("{SESSION_COOKIE}=; Path=/.account/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"))
@@ -290,11 +327,6 @@ async fn sign_in(st: &AppState, headers: &HeaderMap, now: SystemTime, target: &s
         HeaderValue::from_str(&cookie).expect("a base64url token is a valid header value"),
     );
     res
-}
-
-/// The account page's absolute URL, from the pod's base URI.
-fn account_page(st: &AppState) -> String {
-    format!("{}.account/", st.space.root().graph_iri())
 }
 
 fn see_other(location: &str) -> Response {

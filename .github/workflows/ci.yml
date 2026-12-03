@@ -56,27 +56,32 @@ jobs:
   # not reach, with the path that brings it in and the thing that would
   # remove it. They are listed rather than silenced wholesale so that adding
   # one is a diff someone reviews, and so a NEW advisory still turns this
-  # red. Re-check them whenever `oxigraph` or `rudof_lib` moves:
+  # red. Re-check them whenever `oxigraph`, `rudof_lib` or `dpop-verifier`
+  # moves:
   #
   #   RUSTSEC-2026-0194, RUSTSEC-2026-0195 (quick-xml, both DoS, 7.5)
-  #     Two paths, neither reachable from a request.
-  #     * quick-xml 0.37.5 <- oxrdfxml <- oxrdfio <- oxigraph. This is
-  #       oxigraph's RDF/XML parser, and `rdf::Format::ALL` is closed over
-  #       five media types (Turtle, N-Triples, JSON-LD, TriG, N-Quads) with
-  #       no RDF/XML arm, so nothing in this pod ever constructs one. Adding
-  #       RDF/XML as a supported format makes this advisory live, and the
-  #       `unreachable!()` in `Format::media_type` is what would have to
-  #       change first.
-  #     * quick-xml 0.38.4 <- calamine <- dctap <- rudof_lib. calamine is a
-  #       spreadsheet reader, pulled in because rudof_lib carries DCTAP.
-  #       This pod uses rudof for SHACL validation only, over Turtle.
-  #     Cleared by oxigraph updating oxrdfxml, and by depending on the
-  #     narrower `shacl` crate instead of `rudof_lib`.
+  #     quick-xml 0.37.5 <- oxrdfxml <- oxrdfio <- oxigraph. This is
+  #     oxigraph's RDF/XML parser, and `rdf::Format::ALL` is closed over
+  #     five media types (Turtle, N-Triples, JSON-LD, TriG, N-Quads) with
+  #     no RDF/XML arm, so nothing in this pod ever constructs one. Adding
+  #     RDF/XML as a supported format makes this advisory live, and the
+  #     `unreachable!()` in `Format::media_type` is what would have to
+  #     change first. rudof reads Turtle only here: `shapes::validate`
+  #     passes both documents as Turtle text. Cleared by oxrdfxml moving to
+  #     quick-xml 0.41 or later; oxrdfxml 0.2.5 still requires 0.37.
   #
-  #   RUSTSEC-2026-0235 (rkyv, out-of-bounds read on archive validation)
-  #     rkyv 0.7.46 <- rust_decimal <- rudof_rdf <- rudof_lib. Nothing here
-  #     deserializes an rkyv archive, and no attacker-supplied bytes reach
-  #     one. Cleared by the same narrowing.
+  #   RUSTSEC-2026-0387 (crypto-bigint, timing variability in operations
+  #   meant to be constant-time)
+  #     crypto-bigint 0.5.5 <- elliptic-curve 0.13 <- p256 0.13 <-
+  #     dpop-verifier. The leak matters only for arithmetic on secret
+  #     integers. dpop-verifier uses p256 to check ES256 DPoP proof
+  #     signatures, and every operand of a signature check (the client's
+  #     public key, the signature, the signed message) arrives in the
+  #     request, so a timing difference reveals nothing the requester did
+  #     not send. This pod holds no P-256 private key and never signs with
+  #     p256. Signing with p256 makes this advisory live. Cleared by
+  #     dpop-verifier moving to p256 0.14, which uses crypto-bigint 0.7;
+  #     dpop-verifier 4.4.0 is the latest release and requires p256 0.13.
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -88,4 +93,4 @@ jobs:
           nix develop -c cargo audit \
             --ignore RUSTSEC-2026-0194 \
             --ignore RUSTSEC-2026-0195 \
-            --ignore RUSTSEC-2026-0235
+            --ignore RUSTSEC-2026-0387

@@ -1,4 +1,4 @@
-//! Passkeys on the setup and sign-in pages.
+//! Passkeys on the setup, sign-in and account pages.
 //!
 //! A ceremony takes two POSTs, both through [`csrf::CsrfForm`]. The first
 //! starts it: the pod keeps the ceremony's state in memory under a fresh
@@ -58,8 +58,12 @@ pub(super) fn relying_party(base: &str) -> Option<Webauthn> {
 
 /// The state of one ceremony in progress.
 enum Ceremony {
+    /// A registration on the setup page.
     Registration(PasskeyRegistration),
     Authentication(PasskeyAuthentication),
+    /// A registration on the account page, which only the session with
+    /// the ID hash `session` finishes.
+    AddPasskey { state: PasskeyRegistration, session: String },
 }
 
 /// The ceremonies in progress, by ID, with the instant each expires.
@@ -235,7 +239,7 @@ pub(super) async fn login_passkey(
     let now = st.account.now();
     let target = super::return_path(form.target.as_deref());
     if let Err(wait) = st.account.throttle.admit(peer, now) {
-        return super::throttled(&st, target, wait);
+        return super::throttled(&st, &headers, target, wait).await;
     }
     let verified = match take(&st, &headers) {
         Some(Ceremony::Authentication(state)) => serde_json::from_str::<PublicKeyCredential>(&form.credential)
@@ -244,7 +248,7 @@ pub(super) async fn login_passkey(
         _ => None,
     };
     let Some(result) = verified else {
-        return super::login_form(&st, StatusCode::FORBIDDEN, target, Some(super::SIGN_IN_FAILED));
+        return super::login_form(&st, &headers, StatusCode::FORBIDDEN, target, Some(super::SIGN_IN_FAILED)).await;
     };
     st.account.throttle.succeeded(peer);
     let records = match account::passkeys(st.store.as_ref()).await {
@@ -259,4 +263,78 @@ pub(super) async fn login_passkey(
         }
     }
     super::replace_session(&st, &headers, now, &super::on_pod(&st, target)).await
+}
+
+/// Start a passkey registration on the account page, from a session that
+/// signed in within [`account::FRESH`]. The passkeys the account holds are
+/// excluded, so an authenticator that holds one of them registers no
+/// second. Only the starting session can finish the ceremony.
+pub(super) async fn add_options(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    _: csrf::CsrfForm<serde::de::IgnoredAny>,
+) -> Response {
+    let Some(webauthn) = &st.account.webauthn else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let s = match super::fresh_owner(&st, &headers).await {
+        Ok(s) => s,
+        Err(res) => return res,
+    };
+    let exclude: Vec<_> = match account::passkeys(st.store.as_ref()).await {
+        Ok(records) => records.iter().map(|r| r.passkey.cred_id().clone()).collect(),
+        Err(e) => return crate::http::internal_error(&e),
+    };
+    let owner = st.account.owner.as_str();
+    match webauthn.start_passkey_registration(USER_HANDLE, owner, owner, Some(exclude)) {
+        Ok((challenge, state)) => {
+            let ceremony = Ceremony::AddPasskey { state, session: s.session_id_hash };
+            let id = st.account.ceremonies.start(ceremony, st.account.now());
+            options(&challenge, &id)
+        }
+        Err(e) => crate::http::internal_error(&e),
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct AddPasskeyForm {
+    label: String,
+    credential: String,
+}
+
+/// Finish the account page's passkey registration: from the fresh session
+/// that started it, a passkey the ceremony verifies is stored under
+/// `label` and the browser returns to the account page.
+pub(super) async fn add_passkey(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    csrf::CsrfForm(form): csrf::CsrfForm<AddPasskeyForm>,
+) -> Response {
+    let Some(webauthn) = &st.account.webauthn else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let s = match super::fresh_owner(&st, &headers).await {
+        Ok(s) => s,
+        Err(res) => return res,
+    };
+    let label = form.label.trim();
+    if label.is_empty() {
+        return super::account_page(&st, &s, StatusCode::UNPROCESSABLE_ENTITY, Some("Name the passkey.")).await;
+    }
+    let verified = match take(&st, &headers) {
+        Some(Ceremony::AddPasskey { state, session }) if session == s.session_id_hash => {
+            serde_json::from_str::<RegisterPublicKeyCredential>(&form.credential)
+                .ok()
+                .and_then(|credential| webauthn.finish_passkey_registration(&credential, &state).ok())
+        }
+        _ => None,
+    };
+    let Some(passkey) = verified else {
+        let message = "The passkey registration failed. Try again.";
+        return super::account_page(&st, &s, StatusCode::UNPROCESSABLE_ENTITY, Some(message)).await;
+    };
+    match account::add_passkey(st.store.as_ref(), label, &passkey).await {
+        Ok(_) => super::see_other(&super::on_pod(&st, "/.account/")),
+        Err(e) => crate::http::internal_error(&e),
+    }
 }

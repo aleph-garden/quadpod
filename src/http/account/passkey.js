@@ -3,7 +3,9 @@
 // options the pod answers with to the browser's authenticator, writes the
 // credential it returns as JSON into the form's `credential` field and
 // submits the form. `data-passkey="create"` registers a new passkey,
-// `data-passkey="get"` signs in with a stored one.
+// `data-passkey="get"` signs in with a stored one. When the options URL
+// redirects, as it does for a session that has to sign in again, the page
+// follows the redirect.
 for (const form of document.querySelectorAll("form[data-passkey]")) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -13,6 +15,10 @@ for (const form of document.querySelectorAll("form[data-passkey]")) {
         method: "POST",
         body: new URLSearchParams(new FormData(form)),
       });
+      if (response.redirected) {
+        window.location.assign(response.url);
+        return;
+      }
       if (!response.ok) {
         throw new Error(`the pod answered ${response.status}`);
       }

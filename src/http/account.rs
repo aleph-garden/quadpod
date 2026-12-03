@@ -88,6 +88,10 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/.account/login/passkey", post(passkey::login_passkey))
         .route("/.account/passkey.js", get(passkey::script))
         .route("/.account/logout", post(logout))
+        .route("/.account/password", post(change_password))
+        .route("/.account/passkey/options", post(passkey::add_options))
+        .route("/.account/passkey", post(passkey::add_passkey))
+        .route("/.account/passkey/remove", post(remove_passkey))
         .route("/.account/{*rest}", get(page).post(submit))
         .layer(axum::middleware::map_response(protect))
 }
@@ -127,9 +131,24 @@ async fn home(State(st): State<AppState>, headers: HeaderMap) -> Response {
 async fn owner(st: &AppState, headers: &HeaderMap) -> Result<SignedIn, Response> {
     match signed_in(st, headers).await {
         Ok(Some(s)) => Ok(s),
-        Ok(None) => Err(see_other(&on_pod(st, "/.account/login?return=/.account/"))),
+        Ok(None) => Err(sign_in_first(st)),
         Err(e) => Err(super::internal_error(&e)),
     }
+}
+
+/// The signed-in session of a request that changes a credential, when it
+/// signed in within [`account::FRESH`]. Otherwise the answer that sends the
+/// browser to sign in again and back to the account page; the request then
+/// changes nothing.
+async fn fresh_owner(st: &AppState, headers: &HeaderMap) -> Result<SignedIn, Response> {
+    let s = owner(st, headers).await?;
+    if s.is_fresh(st.account.now()) { Ok(s) } else { Err(sign_in_first(st)) }
+}
+
+/// Send the browser to the sign-in page, which returns it to the account
+/// page.
+fn sign_in_first(st: &AppState) -> Response {
+    see_other(&on_pod(st, "/.account/login?return=/.account/"))
 }
 
 /// The account page for the session `s`, with `message` above it. Its four
@@ -143,11 +162,43 @@ async fn account_page(st: &AppState, s: &SignedIn, status: StatusCode, message: 
     };
     let csrf = escape(&s.csrf);
     let message = message.map(|m| format!("<p>{}</p>\n", escape(m))).unwrap_or_default();
-    let password = if has_password { "The account has a password." } else { "The account has no password." };
+    let (password, verb) = if has_password {
+        ("The account has a password.", "Change password")
+    } else {
+        ("The account has no password.", "Set password")
+    };
     let passkeys: String = passkeys
         .iter()
-        .map(|k| format!("<li>{}, added {}</li>\n", escape(&k.label), escape(&k.created)))
+        .map(|k| {
+            format!(
+                r#"<li>{label}, added {created}
+<form method="post" action="passkey/remove">
+<input type="hidden" name="csrf" value="{csrf}">
+<input type="hidden" name="id" value="{id}">
+<button>Remove</button>
+</form></li>
+"#,
+                label = escape(&k.label),
+                created = escape(&k.created),
+                id = k.id,
+            )
+        })
         .collect();
+    let add_passkey = if st.account.webauthn.is_some() {
+        format!(
+            r#"
+<form method="post" action="passkey" data-passkey="create" data-options="passkey/options">
+<input type="hidden" name="csrf" value="{csrf}">
+<input type="hidden" name="credential" value="">
+<label>Passkey name <input name="label" required></label>
+<button>Add a passkey</button>
+</form>
+<p data-passkey-status></p>
+<script src="passkey.js"></script>"#
+        )
+    } else {
+        String::new()
+    };
     let body = format!(
         r#"<h1>Account</h1>
 {message}<p>Signed in as {webid}.</p>
@@ -157,14 +208,78 @@ async fn account_page(st: &AppState, s: &SignedIn, status: StatusCode, message: 
 </form>
 <h2>Password</h2>
 <p>{password}</p>
+<form method="post" action="password">
+<input type="hidden" name="csrf" value="{csrf}">
+<label>New password <input type="password" name="password" minlength="15" maxlength="128" autocomplete="new-password" required></label>
+<button>{verb}</button>
+</form>
 <h2>Passkeys</h2>
 <ul>
-{passkeys}</ul>
+{passkeys}</ul>{add_passkey}
 <h2>Sessions</h2>
 <h2>Apps</h2>"#,
         webid = escape(s.webid.as_str()),
     );
     html(status, "Account", &body)
+}
+
+#[derive(serde::Deserialize)]
+struct PasswordForm {
+    password: String,
+}
+
+/// Set the account's password, replacing the one it holds, from a fresh
+/// session. A password that breaks the password rule changes nothing and
+/// answers the account page with the rule it broke.
+async fn change_password(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    csrf::CsrfForm(form): csrf::CsrfForm<PasswordForm>,
+) -> Response {
+    let s = match fresh_owner(&st, &headers).await {
+        Ok(s) => s,
+        Err(res) => return res,
+    };
+    match account::set_password(st.store.as_ref(), &form.password).await {
+        Ok(()) => see_other(&on_pod(&st, "/.account/")),
+        Err(AccountError::Password(e)) => {
+            account_page(&st, &s, StatusCode::UNPROCESSABLE_ENTITY, Some(&e.to_string())).await
+        }
+        Err(e) => super::internal_error(&e),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct RemovePasskeyForm {
+    id: String,
+}
+
+/// Remove the passkey `id` from a fresh session. The account's last
+/// credential stays, and the account page says why.
+async fn remove_passkey(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    csrf::CsrfForm(form): csrf::CsrfForm<RemovePasskeyForm>,
+) -> Response {
+    let s = match fresh_owner(&st, &headers).await {
+        Ok(s) => s,
+        Err(res) => return res,
+    };
+    let removed = match uuid::Uuid::parse_str(&form.id) {
+        Ok(id) => account::remove_passkey(st.store.as_ref(), id).await,
+        Err(_) => Err(AccountError::NoSuchCredential),
+    };
+    match removed {
+        Ok(()) => see_other(&on_pod(&st, "/.account/")),
+        Err(AccountError::LastCredential) => {
+            let message = "The account's last credential cannot be removed. Add another one first.";
+            account_page(&st, &s, StatusCode::CONFLICT, Some(message)).await
+        }
+        Err(AccountError::NoSuchCredential) => {
+            account_page(&st, &s, StatusCode::NOT_FOUND, Some("The account holds no such passkey.")).await
+        }
+        Err(e) => super::internal_error(&e),
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -291,13 +406,15 @@ fn on_pod(st: &AppState, path: &str) -> String {
     format!("{}{}", st.space.root().graph_iri(), &path[1..])
 }
 
-/// The sign-in page. A browser that is signed in already goes on to the
-/// page it asked to return to.
+/// The sign-in page. A browser whose session signed in within
+/// [`account::FRESH`] goes on to the page it asked to return to. An older
+/// session gets the form, so an owner sent to sign in again before a
+/// credential change can.
 async fn login_page(State(st): State<AppState>, headers: HeaderMap, Query(q): Query<LoginQuery>) -> Response {
     let target = return_path(q.target.as_deref());
     match signed_in(&st, &headers).await {
-        Ok(Some(_)) => see_other(&on_pod(&st, target)),
-        Ok(None) => login_form(&st, StatusCode::OK, target, None),
+        Ok(Some(s)) if s.is_fresh(st.account.now()) => see_other(&on_pod(&st, target)),
+        Ok(_) => login_form(&st, &headers, StatusCode::OK, target, None).await,
         Err(e) => super::internal_error(&e),
     }
 }
@@ -314,7 +431,7 @@ async fn login_submit(
     let now = st.account.now();
     let target = return_path(form.target.as_deref());
     if let Err(wait) = st.account.throttle.admit(peer, now) {
-        return throttled(&st, target, wait);
+        return throttled(&st, &headers, target, wait).await;
     }
     // A password the rule refuses cannot be the account's, so it fails
     // without reaching the hasher.
@@ -324,7 +441,7 @@ async fn login_submit(
             Err(e) => return super::internal_error(&e),
         };
     if !matches {
-        return login_form(&st, StatusCode::FORBIDDEN, target, Some(SIGN_IN_FAILED));
+        return login_form(&st, &headers, StatusCode::FORBIDDEN, target, Some(SIGN_IN_FAILED)).await;
     }
     st.account.throttle.succeeded(peer);
     replace_session(&st, &headers, now, &on_pod(&st, target)).await
@@ -346,11 +463,11 @@ async fn replace_session(st: &AppState, headers: &HeaderMap, now: SystemTime, ta
 
 /// The refusal of a sign-in attempt inside its IP's throttle window, which
 /// ends after `wait`.
-fn throttled(st: &AppState, target: &str, wait: std::time::Duration) -> Response {
+async fn throttled(st: &AppState, headers: &HeaderMap, target: &str, wait: std::time::Duration) -> Response {
     // Whole seconds, rounded up, so a retry at the stated time is admitted.
     let secs = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
     let message = format!("Too many failed sign-ins. Try again in {secs} seconds.");
-    let mut res = login_form(st, StatusCode::TOO_MANY_REQUESTS, target, Some(&message));
+    let mut res = login_form(st, headers, StatusCode::TOO_MANY_REQUESTS, target, Some(&message)).await;
     res.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(secs));
     res
 }
@@ -370,9 +487,24 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Peer {
 }
 
 /// The sign-in form returning to `target`, with `message` above it: the
-/// password, and a passkey when passkeys are on.
-fn login_form(st: &AppState, status: StatusCode, target: &str, message: Option<&str>) -> Response {
-    let (csrf, cookie) = csrf::issue();
+/// password, and a passkey when passkeys are on. A request that carries a
+/// session gets the session's CSRF token in the form, which is the one
+/// token its POST passes with; any other gets a fresh double-submit token.
+async fn login_form(
+    st: &AppState,
+    headers: &HeaderMap,
+    status: StatusCode,
+    target: &str,
+    message: Option<&str>,
+) -> Response {
+    let (csrf, cookie) = match signed_in(st, headers).await {
+        Ok(Some(s)) => (s.csrf, None),
+        Ok(None) => {
+            let (token, cookie) = csrf::issue();
+            (token, Some(cookie))
+        }
+        Err(e) => return super::internal_error(&e),
+    };
     let message = message.map(|m| format!("<p>{}</p>\n", escape(m))).unwrap_or_default();
     let passkey = if st.account.webauthn.is_some() {
         format!(
@@ -403,7 +535,9 @@ fn login_form(st: &AppState, status: StatusCode, target: &str, message: Option<&
         target = escape(target),
     );
     let mut res = html(status, "Sign in", &body);
-    res.headers_mut().append(header::SET_COOKIE, cookie);
+    if let Some(cookie) = cookie {
+        res.headers_mut().append(header::SET_COOKIE, cookie);
+    }
     res
 }
 

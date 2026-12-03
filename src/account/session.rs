@@ -53,6 +53,18 @@ pub struct SignedIn {
     pub csrf: String,
 }
 
+/// A session may change the account's credentials for this long after its
+/// sign-in.
+pub const FRESH: Duration = Duration::from_secs(10 * 60);
+
+impl SignedIn {
+    /// Whether the session signed in at most [`FRESH`] before `now`, so it
+    /// may set the password or add or remove a passkey.
+    pub fn is_fresh(&self, now: SystemTime) -> bool {
+        now.duration_since(self.signed_in_at).unwrap_or_default() <= FRESH
+    }
+}
+
 /// Create a session signed in at `now` for a browser that sent
 /// `user_agent`, and return its fresh ID and CSRF token.
 pub async fn create_session(
@@ -283,6 +295,15 @@ mod tests {
         }
         assert_eq!(parse_date_time("2027-01-15T08:00:00"), None);
         assert_eq!(parse_date_time("2027-13-15T08:00:00Z"), None);
+    }
+
+    #[tokio::test]
+    async fn a_session_is_fresh_for_ten_minutes_after_its_sign_in() {
+        let store = OxigraphStore::in_memory().unwrap();
+        let new = create_session(&store, "ua", t0()).await.unwrap();
+        let s = session(&store, &new.id, &owner(), t0()).await.unwrap().unwrap();
+        assert!(s.is_fresh(t0() + Duration::from_secs(10 * 60)));
+        assert!(!s.is_fresh(t0() + Duration::from_secs(10 * 60 + 1)));
     }
 
     #[tokio::test]

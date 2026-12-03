@@ -136,7 +136,7 @@ async fn post_with_slug_creates_named_child() {
 #[tokio::test]
 async fn a_slug_cannot_allocate_a_reserved_segment_at_the_root() {
     let f = fixture().await;
-    for slug in [".aux", ".well-known"] {
+    for slug in [".aux", ".well-known", ".account"] {
         for type_link in [None, Some("<http://www.w3.org/ns/ldp#BasicContainer>; rel=\"type\"")] {
             let mut post = f.owner_request("POST", "/")
                 .header(header::CONTENT_TYPE, "text/turtle")

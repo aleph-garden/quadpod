@@ -71,7 +71,14 @@ fn derive_htu(space: &StorageSpace, raw_path: &str) -> String {
 /// signature, wrong `htu`/`htm`, `cnf.jkt` mismatch, replay, ...) is a
 /// `401`. Only the total absence of both credential headers proceeds as
 /// `Agent::Public`.
+///
+/// A request under `/.account/` passes through untouched and carries no
+/// `Agent`: the pages there authenticate by cookie, and none of them reads
+/// a DPoP credential.
 pub async fn auth_layer(State(st): State<AppState>, mut req: Request, next: Next) -> Response {
+    if StorageSpace::is_account_path(req.uri().path()) {
+        return next.run(req).await;
+    }
     let htu = derive_htu(&st.space, req.uri().path());
     let htm = req.method().as_str().to_string();
     let auth_header = req

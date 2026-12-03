@@ -476,7 +476,9 @@ Every write handler emits exactly once.
     Narrower than its sentence in three ways. It is textual, so an emit behind
     a branch that some success path misses still counts as one. It sees only
     what `router` registers, so a write path mounted through a nested `Router`
-    or a tower service is invisible to it. And it expects the call in the
+    or a tower service is invisible to it. The `/.account/` routes are mounted
+    that way on purpose: their POSTs change account records, which belong to
+    no resource, so they emit nothing. And it expects the call in the
     `*_impl` itself, so a handler that emits from a helper it calls reads as a
     handler that never emits.
     check: awk '/\.route\(/ { s = $0; while (match(s, /(put|post|patch|delete)\([a-z_0-9]+\)/)) { h = substr(s, RSTART, RLENGTH); sub(/^[a-z]+\(/, "", h); sub(/\)$/, "", h); want[h] = 1; s = substr(s, RSTART + RLENGTH) } } /^[ \t]*(pub[a-z()]* )?(async )?fn [a-z_0-9]+/ { fn = $0; sub(/^.*fn /, "", fn); sub(/[^a-z_0-9].*/, "", fn) } match($0, /[a-z_0-9]+_impl\(/) { c = substr($0, RSTART, RLENGTH); sub(/\($/, "", c); if (index(" " callee[fn] " ", " " c " ") == 0) callee[fn] = callee[fn] " " c } /crate::notify::emit_/ { emits[fn]++ } END { for (h in want) { if (callee[h] == "") exit 1; k = split(callee[h], a, " "); for (j = 1; j <= k; j++) w[a[j]] = 1 } n = 0; for (i in w) { if (emits[i] != 1) exit 1; n += emits[i] } t = 0; for (f in emits) t += emits[f]; exit (t != n) }' src/http.rs

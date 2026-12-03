@@ -8,8 +8,8 @@
 
 ## 2. The `/.account/` segment
 
-- [ ] 2.1 Route `/.account` and `/.account/{*rest}` ahead of the LDP catch-all and exempt them from the DPoP layer; verify by test that `PUT /.account/notes` with root `acl:Write` creates nothing and the root listing has no `/.account` member
-- [ ] 2.2 Add `Cache-Control: no-store` and `frame-ancestors 'none'` to every `/.account/` response; verify by test on each route
+- [x] 2.1 Route `/.account` and `/.account/{*rest}` ahead of the LDP catch-all and exempt them from the DPoP layer; verify by test that `PUT /.account/notes` with root `acl:Write` creates nothing and the root listing has no `/.account` member
+- [x] 2.2 Add `Cache-Control: no-store` and `frame-ancestors 'none'` to every `/.account/` response; verify by test on each route
 - [ ] 2.3 Add the CSRF extractor (session token, double-submit before sign-in) and use it on every POST; verify by test that a POST without the token changes nothing
 - [ ] 2.4 Add `/.account/` as the third reserved segment to `docs/uri-space.md` with its reason; verify `prose-check` passes
 

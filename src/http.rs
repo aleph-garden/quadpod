@@ -58,6 +58,11 @@ pub fn router(state: AppState) -> Router {
         .route("/.well-known", get(handle_well_known))
         .route("/.well-known/", get(handle_well_known))
         .route("/.well-known/{*rest}", get(handle_well_known))
+        // `/.account/` is the third reserved segment: the pod's own pages,
+        // routed in `account` and never reaching LDP. Its POST handlers
+        // change account records, which belong to no resource, so they emit
+        // no notification.
+        .merge(account::routes())
         .route("/{*path}", get(handle_get).put(handle_put).post(handle_post).delete(handle_delete).patch(handle_patch).options(handle_options))
         .layer(axum::extract::DefaultBodyLimit::max(max_body_bytes))
         .layer(axum::middleware::from_fn_with_state(state.clone(), auth_layer))
@@ -1624,11 +1629,11 @@ async fn post_impl(st: AppState, agent: Agent, target: Target, headers: HeaderMa
     let slug = headers.get("slug").and_then(|v| v.to_str().ok());
     // A settled child name contains no `/`, so the child of a container is
     // always an ordinary resource, unless the server would have to allocate it
-    // inside a reserved segment (`Slug: .aux` or `Slug: .well-known` at the
-    // root), which `classify` refuses for both. A `Slug` can therefore neither
-    // name an auxiliary nor plant a document in the origin's own
-    // `/.well-known/` space, where the routes above would shadow it on GET and
-    // no write method could ever remove it.
+    // inside a reserved segment (`Slug: .aux`, `Slug: .well-known` or
+    // `Slug: .account` at the root), which `classify` refuses for all three. A
+    // `Slug` can therefore neither name an auxiliary nor plant a document in
+    // the `/.well-known/` or `/.account/` space, where the routes above would
+    // shadow it on GET and no write method could ever remove it.
     //
     // A `Link: rel="type"` naming a container asks for one, and under Solid
     // §3.1 the trailing slash is the *only* thing that tells the two apart, so
@@ -2289,6 +2294,8 @@ async fn delete_impl(st: AppState, agent: Agent, target: Target) -> Response {
     crate::notify::emit_delete(&st, &target, &present_auxes, res.status()).await;
     res
 }
+
+mod account;
 
 #[cfg(test)]
 mod tests;

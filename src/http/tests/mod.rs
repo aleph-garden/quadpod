@@ -6,6 +6,7 @@
 
 mod fixture;
 
+mod account;
 mod acl;
 mod acl_links;
 mod blobs;

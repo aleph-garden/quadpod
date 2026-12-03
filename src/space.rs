@@ -30,12 +30,14 @@ pub enum SpaceError {
 /// server-understood; everything else is the user's.
 ///
 /// `.aux` holds auxiliary resources, which [`StorageSpace::resolve`] decodes
-/// into an [`AuxUrl`]. `.well-known` is origin infrastructure (RFC 8615),
-/// answered by routes of its own in `crate::http`: nothing under it is
+/// into an [`AuxUrl`]. `.well-known` is origin infrastructure (RFC 8615) and
+/// `.account` holds the pod's own pages (setup, sign-in, consent, account).
+/// Routes of their own in `crate::http` answer both: nothing under either is
 /// storage, so no path there resolves to anything at all.
 const AUX_SEGMENT: &str = ".aux";
 const WELL_KNOWN_SEGMENT: &str = ".well-known";
-const RESERVED_SEGMENTS: &[&str] = &[AUX_SEGMENT, WELL_KNOWN_SEGMENT];
+const ACCOUNT_SEGMENT: &str = ".account";
+const RESERVED_SEGMENTS: &[&str] = &[AUX_SEGMENT, WELL_KNOWN_SEGMENT, ACCOUNT_SEGMENT];
 
 mod sealed {
     pub trait Sealed {}
@@ -349,6 +351,12 @@ impl StorageSpace {
         if Self::segment_remainder(request_path, WELL_KNOWN_SEGMENT).is_some() {
             return Err(SpaceError::Reserved);
         }
+        // `/.account/` is refused for the same reason: its routes answer
+        // GET and POST only, so a resource allocated there could be neither
+        // read nor deleted.
+        if Self::is_account_path(request_path) {
+            return Err(SpaceError::Reserved);
+        }
         if let Some(rest) = Self::segment_remainder(request_path, AUX_SEGMENT) {
             // `rest` is everything after `/.aux`: "" for `/.aux` itself,
             // otherwise a path starting with `/`. Stripping the kind's suffix
@@ -440,6 +448,13 @@ impl StorageSpace {
         (rest.is_empty() || rest.starts_with('/')).then_some(rest)
     }
 
+    /// True iff the path's whole first segment is `.account`, the segment
+    /// that holds the pod's own pages. The DPoP layer lets these requests
+    /// through unauthenticated, since the pages authenticate by cookie.
+    pub fn is_account_path(request_path: &str) -> bool {
+        Self::segment_remainder(request_path, ACCOUNT_SEGMENT).is_some()
+    }
+
     /// Which of [`RESERVED_SEGMENTS`] the path's first segment is, if any.
     fn reserved_segment(request_path: &str) -> Option<&'static str> {
         RESERVED_SEGMENTS
@@ -494,10 +509,11 @@ mod tests {
         assert!(matches!(s.resolve("/.aux/.acl").unwrap(), Target::Aux(_)));
     }
 
-    // A dot is only special as the whole first segment `.aux` or
-    // `.well-known`. Everything else a user might name stays ordinary.
+    // A dot is only special as the whole first segment `.aux`,
+    // `.well-known` or `.account`. Everything else a user might name stays
+    // ordinary.
     #[test]
-    fn only_the_two_reserved_segments_are_special() {
+    fn only_the_reserved_segments_are_special() {
         let s = sp();
         assert!(matches!(s.resolve("/.hidden").unwrap(), Target::Resource(_)));
         assert!(matches!(s.resolve("/.config/x").unwrap(), Target::Resource(_)));
@@ -543,6 +559,24 @@ mod tests {
         // ...and such a resource has an ACL like any other.
         assert!(matches!(s.resolve("/.aux/.well-known-x.acl").unwrap(), Target::Aux(_)));
         assert!(matches!(s.resolve("/.aux/x/.well-known/y.acl").unwrap(), Target::Aux(_)));
+    }
+
+    // `/.account/` holds the pod's own pages, served by routes in
+    // `crate::http`: like `/.well-known/`, nothing at any depth is storage.
+    #[test]
+    fn the_account_segment_is_reserved_at_every_depth() {
+        let s = sp();
+        for path in ["/.account", "/.account/", "/.account/notes", "/.account/a/b/"] {
+            assert_eq!(s.resolve(path), Err(SpaceError::Reserved), "{path} must be reserved");
+            assert!(StorageSpace::is_account_path(path), "{path} is an account path");
+        }
+        assert_eq!(s.resolve("/.aux/.account.acl"), Err(SpaceError::Reserved));
+        assert_eq!(s.resolve("/.aux/.account/x.acl"), Err(SpaceError::Reserved));
+        // The reservation costs the whole segment name and nothing longer.
+        for path in ["/.accounts", "/x/.account/y"] {
+            assert!(matches!(s.resolve(path).unwrap(), Target::Resource(_)), "{path}");
+            assert!(!StorageSpace::is_account_path(path), "{path} is no account path");
+        }
     }
 
     // The IRI comes from the configured base; the request host is ignored.

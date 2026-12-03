@@ -28,6 +28,8 @@ mod passkey;
 mod password;
 
 pub use passkey::{add_passkey, passkeys, remove_passkey, PasskeyRecord};
+#[cfg(test)]
+pub(crate) use passkey::test_passkey;
 pub use password::{
     check_password, has_password, remove_password, set_password, verify_password, PasswordError,
 };

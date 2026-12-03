@@ -13,6 +13,7 @@ mod blobs;
 mod conditionals;
 mod containers;
 mod cors_options;
+mod credentials;
 mod datasets;
 mod events;
 mod formats;

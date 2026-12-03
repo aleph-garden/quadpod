@@ -725,6 +725,10 @@ mod tests {
             replay: Arc::new(crate::auth::InMemoryJtiReplayStore::new()),
             max_body_bytes: 64 * 1024 * 1024,
             op_keys: None,
+            account: Arc::new(crate::http::AccountState::new(
+                oxigraph::model::NamedNode::new("https://alice.example/card#me").unwrap(),
+                crate::account::Setup::closed(),
+            )),
         }
     }
 

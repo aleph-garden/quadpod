@@ -21,7 +21,7 @@
 
 ## 4. Setup
 
-- [ ] 4.1 Generate the setup token at start when no credential exists, keep it in `AppState` with its 60-minute expiry, and log the setup URL; verify by tests that a start without an account logs one URL, a start with an account logs none, and nothing is written to the store
+- [x] 4.1 Generate the setup token at start when no credential exists, keep it in `AppState` with its 60-minute expiry, and log the setup URL; verify by tests that a start without an account logs one URL, a start with an account logs none, and nothing is written to the store
 - [ ] 4.2 Serve the setup page: valid token plus a password creates the account, consumes the token and signs in, under one mutex with a constant-time compare; verify by tests for success, expired token, reused token, a token from a previous start, and two concurrent submissions
 - [ ] 4.3 Document first access in `docs/run.mdx` and `docs/access.mdx`, including that `--rdf-store memory` starts with setup every time; verify `prose-check` passes
 

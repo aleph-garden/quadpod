@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use quadpod::{auth::{GuardedClient, HttpJwksResolver, HttpWebIdIssuers, InMemoryJtiReplayStore},
-    config::{Invocation, OwnerCommand}, http::{AppState, router}};
+    config::{Invocation, OwnerCommand}, http::{AccountState, AppState, router}, space::GraphName};
 
 #[tokio::main]
 async fn main() {
@@ -66,6 +66,15 @@ async fn main() {
             std::process::exit(2);
         }
     };
+    let setup = match quadpod::account::Setup::at_start(
+        store.as_ref(), space.root().graph_iri(), std::time::SystemTime::now(),
+    ).await {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+    };
     let state = AppState {
         store,
         events: Arc::new(quadpod::notify::Bus::new()),
@@ -83,6 +92,7 @@ async fn main() {
         replay: Arc::new(InMemoryJtiReplayStore::new()),
         max_body_bytes: cfg.max_body_bytes,
         op_keys,
+        account: Arc::new(AccountState::new(cfg.owner_webid.clone(), setup)),
     };
     quadpod::container::provision_root(state.store.as_ref(), &state.space.root())
         .await.expect("provision root container");

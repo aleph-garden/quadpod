@@ -202,6 +202,10 @@ mod tests {
             replay: Arc::new(crate::auth::InMemoryJtiReplayStore::new()),
             max_body_bytes: 64 * 1024 * 1024,
             op_keys: None,
+            account: Arc::new(crate::http::AccountState::new(
+                oxigraph::model::NamedNode::new("https://alice.example/card#me").unwrap(),
+                crate::account::Setup::closed(),
+            )),
         };
         Router::new().route("/{*path}", get(whoami))
             .layer(axum::middleware::from_fn_with_state(state.clone(), auth_layer))

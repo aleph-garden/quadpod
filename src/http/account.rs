@@ -9,9 +9,28 @@
 use axum::{Router, routing::get, http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response}};
 
+use oxigraph::model::NamedNode;
+
 use super::AppState;
+use crate::account::Setup;
 
 pub(super) mod csrf;
+
+/// What the pages under the segment share across requests: the owner's
+/// WebID, which every session signs in as, and the setup state of this
+/// start. Held once per pod in [`AppState`].
+pub struct AccountState {
+    #[expect(dead_code, reason = "no page signs in yet")]
+    owner: NamedNode,
+    #[expect(dead_code, reason = "no page reads the setup yet")]
+    setup: Setup,
+}
+
+impl AccountState {
+    pub fn new(owner: NamedNode, setup: Setup) -> Self {
+        Self { owner, setup }
+    }
+}
 
 /// The segment's routes. Three spellings, because the wildcard requires a
 /// non-empty capture and matches neither bare form. Only GET and POST are

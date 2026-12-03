@@ -23,6 +23,9 @@ pub(super) const ISSUER: &str = "https://idp.example/";
 /// store directly.
 pub(super) struct Fixture {
     pub(super) app: axum::Router,
+    /// The state `app` was built from, for rebuilding it with another
+    /// [`AccountState`] (see [`Fixture::with_account`]).
+    pub(super) state: AppState,
     pub(super) events: Arc<crate::notify::Bus>,
     pub(super) store: Arc<dyn crate::store::SparqlStore>,
     pub(super) blobs: Arc<dyn crate::blob::BlobStore>,
@@ -82,9 +85,10 @@ pub(super) async fn fixture_with_store_and_blobs(
         replay: replay.clone(),
         max_body_bytes,
         op_keys: None,
+        account: Arc::new(AccountState::new(NamedNode::new(OWNER).unwrap(), crate::account::Setup::closed())),
     };
     Fixture {
-        app: router(state), events, store, blobs, space, replay, max_body_bytes, idp, client,
+        app: router(state.clone()), state, events, store, blobs, space, replay, max_body_bytes, idp, client,
     }
 }
 
@@ -123,6 +127,7 @@ pub(super) async fn fixture_with_op() -> (Fixture, Arc<crate::op::KeySet>, std::
         replay: f.replay.clone(),
         max_body_bytes: f.max_body_bytes,
         op_keys: Some(op.clone()),
+        account: f.state.account.clone(),
     });
     (f, op, path)
 }
@@ -235,6 +240,7 @@ impl Fixture {
             replay: self.replay.clone(),
             max_body_bytes: self.max_body_bytes,
             op_keys: None,
+            account: self.state.account.clone(),
         })
     }
 }

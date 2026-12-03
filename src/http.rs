@@ -36,7 +36,12 @@ pub struct AppState {
     /// the `/.well-known/` routes still answer (405 writes, 404 names), but
     /// no name is implemented.
     pub op_keys: Option<Arc<crate::op::KeySet>>,
+    /// What the pages under `/.account/` share: the owner and the setup
+    /// state of this start.
+    pub account: Arc<AccountState>,
 }
+
+pub use account::AccountState;
 
 pub fn router(state: AppState) -> Router {
     let max_body_bytes = state.max_body_bytes;

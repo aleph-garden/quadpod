@@ -142,6 +142,10 @@ async fn app() -> (axum::Router, Arc<ContainmentFailingStore>) {
         replay: Arc::new(InMemoryJtiReplayStore::new()),
         max_body_bytes: 64 * 1024 * 1024,
         op_keys: None,
+        account: Arc::new(quadpod::http::AccountState::new(
+            oxigraph::model::NamedNode::new("https://alice.example/card#me").unwrap(),
+            quadpod::account::Setup::closed(),
+        )),
     });
     (app, failing)
 }

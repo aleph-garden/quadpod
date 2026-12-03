@@ -23,6 +23,7 @@ mod patch;
 mod rdf12;
 mod setup;
 mod shapes;
+mod sign_in;
 mod slash_pairs;
 mod wac;
 mod well_known;

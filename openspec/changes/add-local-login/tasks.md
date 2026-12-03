@@ -28,7 +28,7 @@
 ## 5. Sessions and sign-in
 
 - [x] 5.1 Create, look up and delete session records (hashed ID, sign-in time, last use written at most once per minute, user agent, CSRF token) with the 7-day idle and 30-day absolute expiry and an hourly sweep; verify by tests for each expiry and for survival across a store reopen
-- [ ] 5.2 Serve the sign-in page for the password: a new session ID on success, one uniform message on failure, cookie attributes `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/.account/`; verify by tests including the fixation scenario
+- [x] 5.2 Serve the sign-in page for the password: a new session ID on success, one uniform message on failure, cookie attributes `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/.account/`; verify by tests including the fixation scenario
 - [ ] 5.3 Add sign-out of the current session; verify by test that the record is gone and the cookie cleared
 - [ ] 5.4 Restrict post-sign-in redirects to paths under `/.account/`; verify by test with `https://evil.example/` as return target
 - [ ] 5.5 Add the per-IP throttle (1 s doubling, 15-minute cap, reset on success, global bucket for a loopback peer); verify by tests for the refusal window and that another IP still signs in

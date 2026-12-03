@@ -62,6 +62,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/.account", get(page).post(submit))
         .route("/.account/", get(home).post(submit))
         .route("/.account/setup", get(setup_page).post(setup_submit))
+        .route("/.account/login", get(login_page).post(login_submit))
         .route("/.account/{*rest}", get(page).post(submit))
         .layer(axum::middleware::map_response(protect))
 }
@@ -160,6 +161,74 @@ fn setup_refusal(refusal: SetupRefusal) -> Response {
         SetupRefusal::Closed | SetupRefusal::Invalid | SetupRefusal::Expired => StatusCode::FORBIDDEN,
     };
     html(status, "Setup", &format!("<p>{}</p>", escape(&refusal.to_string())))
+}
+
+/// The one message every failed sign-in answers with, whatever was wrong.
+const SIGN_IN_FAILED: &str = "Sign-in failed.";
+
+#[derive(serde::Deserialize)]
+struct LoginForm {
+    password: String,
+}
+
+/// The sign-in page. A browser that is signed in already goes on to the
+/// account page.
+async fn login_page(State(st): State<AppState>, headers: HeaderMap) -> Response {
+    match signed_in(&st, &headers).await {
+        Ok(Some(_)) => see_other(&account_page(&st)),
+        Ok(None) => login_form(StatusCode::OK, None),
+        Err(e) => super::internal_error(&e),
+    }
+}
+
+/// A password sign-in. Success creates a new session, ends the one the
+/// browser presented, if any, and sends it to the account page. Every
+/// failure answers [`SIGN_IN_FAILED`] and creates no session.
+async fn login_submit(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    csrf::CsrfForm(form): csrf::CsrfForm<LoginForm>,
+) -> Response {
+    let now = st.account.now();
+    // A password the rule refuses cannot be the account's, so it fails
+    // without reaching the hasher.
+    let matches = account::check_password(&form.password).is_ok()
+        && match account::verify_password(st.store.as_ref(), &form.password).await {
+            Ok(m) => m,
+            Err(e) => return super::internal_error(&e),
+        };
+    if !matches {
+        return login_form(StatusCode::FORBIDDEN, Some(SIGN_IN_FAILED));
+    }
+    match signed_in(&st, &headers).await {
+        Ok(Some(old)) => {
+            if let Err(e) = account::end_session(st.store.as_ref(), &old.session_id_hash).await {
+                return super::internal_error(&e);
+            }
+        }
+        Ok(None) => {}
+        Err(e) => return super::internal_error(&e),
+    }
+    sign_in(&st, &headers, now, &account_page(&st)).await
+}
+
+/// The sign-in form, with `message` above it.
+fn login_form(status: StatusCode, message: Option<&str>) -> Response {
+    let (csrf, cookie) = csrf::issue();
+    let message = message.map(|m| format!("<p>{}</p>\n", escape(m))).unwrap_or_default();
+    // Passkey sign-in joins this page beside the password form.
+    let body = format!(
+        r#"<h1>Sign in</h1>
+{message}<form method="post" action="login">
+<input type="hidden" name="csrf" value="{csrf}">
+<label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+<button>Sign in</button>
+</form>"#,
+        csrf = escape(&csrf),
+    );
+    let mut res = html(status, "Sign in", &body);
+    res.headers_mut().append(header::SET_COOKIE, cookie);
+    res
 }
 
 /// Create a session signed in at `now`, set its cookie and send the browser

@@ -1,0 +1,138 @@
+//! Signing in with the password, and the session that results.
+
+use super::browser::*;
+use super::fixture::*;
+
+const PASSWORD: &str = "correct horse battery staple";
+
+/// A pod whose account holds [`PASSWORD`].
+async fn pod() -> Fixture {
+    let f = fixture().await;
+    crate::account::set_password(f.store.as_ref(), PASSWORD).await.unwrap();
+    f
+}
+
+/// Open the sign-in page at `uri` and submit `password` through its form.
+pub(super) async fn sign_in_at(b: &mut Browser, uri: &str, password: &str) -> Page {
+    let page = b.get(uri).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let mut fields = vec![("password", password.to_owned()), ("csrf", page.field("csrf"))];
+    if page.body.contains("name=\"return\"") {
+        fields.push(("return", page.field("return")));
+    }
+    let fields: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    b.post("/.account/login", &fields).await
+}
+
+pub(super) async fn sign_in(b: &mut Browser, password: &str) -> Page {
+    sign_in_at(b, "/.account/login", password).await
+}
+
+/// The session the browser's session cookie names, read from the store.
+pub(super) async fn session_of(f: &Fixture, b: &Browser) -> Option<crate::account::SignedIn> {
+    let id = b.cookie("qp_session")?;
+    crate::account::session(f.store.as_ref(), id, &NamedNode::new(OWNER).unwrap(), std::time::SystemTime::now())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_right_password_signs_in_as_the_owner() {
+    let f = pod().await;
+    let mut b = Browser::new(&f);
+    let page = sign_in(&mut b, PASSWORD).await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    assert_eq!(page.location(), "https://pod.toph.so/.account/");
+    let s = session_of(&f, &b).await.expect("a session");
+    assert_eq!(s.webid.as_str(), OWNER);
+    let home = b.get("/.account/").await;
+    assert!(home.body.contains(OWNER), "{}", home.body);
+}
+
+#[tokio::test]
+async fn the_session_cookie_is_http_only_secure_lax_and_scoped_to_the_segment() {
+    let f = pod().await;
+    let mut b = Browser::new(&f);
+    let cookie = sign_in(&mut b, PASSWORD).await.set_cookie("qp_session").expect("a session cookie");
+    for attribute in ["HttpOnly", "Secure", "SameSite=Lax", "Path=/.account/"] {
+        assert!(cookie.split("; ").any(|a| a == attribute), "{attribute} missing from {cookie}");
+    }
+    // 256 bits in unpadded base64url.
+    let id = cookie.split(';').next().unwrap().strip_prefix("qp_session=").unwrap();
+    assert_eq!(id.len(), 43, "{cookie}");
+}
+
+/// Every failed sign-in answers with the same status and the same page, so
+/// none tells which part was wrong.
+#[tokio::test]
+async fn every_failure_answers_alike_and_creates_no_session() {
+    let mut answers = Vec::new();
+    for (password, stored) in [
+        ("a wrong password of length", true),
+        ("short", true),
+        (PASSWORD, false),
+        ("", true),
+    ] {
+        let f = if stored { pod().await } else { fixture().await };
+        let mut b = Browser::new(&f);
+        let page = sign_in(&mut b, password).await;
+        assert!(b.cookie("qp_session").is_none(), "{password:?} created a session");
+        let body = page.body.replace(&page.field("csrf"), "CSRF");
+        answers.push((page.status, body));
+    }
+    assert_eq!(answers[0].0, StatusCode::FORBIDDEN);
+    assert!(answers[0].1.contains("Sign-in failed"), "{}", answers[0].1);
+    for a in &answers[1..] {
+        assert_eq!(a, &answers[0]);
+    }
+}
+
+/// A session ID the client held before signing in, made up or real, does
+/// not name the session the sign-in creates.
+#[tokio::test]
+async fn a_sign_in_issues_a_new_session_id() {
+    let f = pod().await;
+    let mut b = Browser::new(&f);
+    b.set("qp_session", "chosen-by-an-attacker");
+    sign_in(&mut b, PASSWORD).await;
+    let first = b.cookie("qp_session").unwrap().to_owned();
+    assert_ne!(first, "chosen-by-an-attacker");
+    let mut stale = Browser::new(&f);
+    stale.set("qp_session", "chosen-by-an-attacker");
+    assert!(session_of(&f, &stale).await.is_none());
+
+    // Signing in again with a valid session replaces it.
+    let csrf = session_of(&f, &b).await.unwrap().csrf;
+    let page = b.post("/.account/login", &[("password", PASSWORD), ("csrf", &csrf)]).await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    let second = b.cookie("qp_session").unwrap().to_owned();
+    assert_ne!(second, first);
+    let mut old = Browser::new(&f);
+    old.set("qp_session", &first);
+    assert!(session_of(&f, &old).await.is_none(), "the earlier session still exists");
+}
+
+#[tokio::test]
+async fn a_signed_in_browser_opening_the_sign_in_page_goes_to_the_account_page() {
+    let f = pod().await;
+    let mut b = Browser::new(&f);
+    sign_in(&mut b, PASSWORD).await;
+    let page = b.get("/.account/login").await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER);
+    assert_eq!(page.location(), "https://pod.toph.so/.account/");
+}
+
+/// Once signed in, a POST echoes the session's CSRF token. A double-submit
+/// pair no longer passes, so a cookie planted from a sibling origin passes
+/// no signed-in POST.
+#[tokio::test]
+async fn a_signed_in_post_needs_the_session_csrf_token() {
+    let f = pod().await;
+    let mut b = Browser::new(&f);
+    sign_in(&mut b, PASSWORD).await;
+    let csrf = session_of(&f, &b).await.unwrap().csrf;
+    assert_eq!(b.post("/.account/notes", &[("csrf", &csrf)]).await.status, StatusCode::NOT_FOUND);
+    b.set("csrf", "planted-double-submit-token");
+    let page = b.post("/.account/notes", &[("csrf", "planted-double-submit-token")]).await;
+    assert_eq!(page.status, StatusCode::FORBIDDEN);
+}

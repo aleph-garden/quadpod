@@ -23,6 +23,15 @@ impl Page {
     pub(super) fn location(&self) -> &str {
         self.headers.get(header::LOCATION).expect("a redirect").to_str().unwrap()
     }
+
+    /// The `Set-Cookie` header that sets `name`.
+    pub(super) fn set_cookie(&self, name: &str) -> Option<String> {
+        self.headers
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .map(|v| v.to_str().unwrap().to_owned())
+            .find(|c| c.starts_with(&format!("{name}=")))
+    }
 }
 
 pub(super) struct Browser {

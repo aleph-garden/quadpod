@@ -5,6 +5,9 @@
 //! `csrf` field matches the token the request is expected to echo. A handler
 //! that reads its form any other way skips the check, so none does.
 //!
+//! A signed-in request echoes its session's CSRF token, which the session
+//! record holds and the pages write into their forms.
+//!
 //! Before sign-in the expected token is a double-submit token: the page that
 //! renders a form sets a random value in a short-lived cookie scoped to the
 //! segment ([`issue`]) and writes the same value into the form. A page on
@@ -16,6 +19,9 @@ use axum::{body::{Body, Bytes}, extract::{Form, FromRequest, Request},
     response::{IntoResponse, Response}};
 use serde::de::DeserializeOwned;
 use subtle::ConstantTimeEq;
+
+use crate::account::AccountError;
+use crate::http::AppState;
 
 /// The name of the double-submit cookie and of the form field that echoes it.
 const NAME: &str = "csrf";
@@ -40,27 +46,30 @@ pub(in crate::http) fn issue() -> (String, HeaderValue) {
 }
 
 /// Where the token a POST has to echo comes from. One variant per source.
-///
-/// A signed-in request takes its token from its session record. That source
-/// has no variant while the pod stores no sessions; adding one is a change to
-/// [`Expected::of`] and to this enum, and no handler changes with it.
 enum Expected {
+    /// The CSRF token of the request's session.
+    Session(String),
     /// The value of the request's double-submit cookie.
     DoubleSubmit(String),
 }
 
 impl Expected {
     /// The token this request has to echo, or `None` when it carries no
-    /// source for one, which no POST can then pass.
-    fn of(headers: &HeaderMap) -> Option<Self> {
-        cookie(headers, NAME).map(Expected::DoubleSubmit)
+    /// source for one, which no POST can then pass. A signed-in request
+    /// echoes its session's token and nothing else, so a double-submit
+    /// cookie planted by a sibling origin passes no signed-in POST.
+    async fn of(st: &AppState, headers: &HeaderMap) -> Result<Option<Self>, AccountError> {
+        if let Some(session) = super::signed_in(st, headers).await? {
+            return Ok(Some(Expected::Session(session.csrf)));
+        }
+        Ok(cookie(headers, NAME).map(Expected::DoubleSubmit))
     }
 
     /// True iff `presented` is the expected token. The comparison takes the
     /// same time for every presented value of the token's length, so timing
     /// reveals no prefix of it. An empty token matches nothing.
     fn accepts(&self, presented: &str) -> bool {
-        let Expected::DoubleSubmit(expected) = self;
+        let (Expected::Session(expected) | Expected::DoubleSubmit(expected)) = self;
         !expected.is_empty() && bool::from(expected.as_bytes().ct_eq(presented.as_bytes()))
     }
 }
@@ -89,11 +98,11 @@ pub(super) fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
 /// anything about the form.
 pub(super) struct CsrfForm<T>(pub(super) T);
 
-impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for CsrfForm<T> {
+impl<T: DeserializeOwned> FromRequest<AppState> for CsrfForm<T> {
     type Rejection = Response;
 
-    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
-        let expected = Expected::of(req.headers());
+    async fn from_request(req: Request, state: &AppState) -> Result<Self, Self::Rejection> {
+        let expected = Expected::of(state, req.headers()).await.map_err(|e| crate::http::internal_error(&e))?;
         let (parts, body) = req.into_parts();
         let bytes = Bytes::from_request(Request::from_parts(parts.clone(), body), state)
             .await

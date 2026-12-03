@@ -154,6 +154,36 @@ private key material and nothing else can recreate it. If it is lost, the pod ge
 key at the next start, and every token signed with the old one stops verifying. Keep it apart
 from the store backups, with tighter access, the way you would keep a TLS private key.
 
+## Recover the owner's account
+
+<Status label="Prototype" checked="2026-12-03">Unit tests run `owner reset` against a stopped and a held RocksDB store. The setup URL at the next start is specified, and the pod does not log one yet.</Status>
+
+The owner signs in to the pod with a password or a passkey. When all of them are lost, reset
+the account from the host:
+
+```sh
+systemctl stop quadpod
+quadpod owner reset --rdf-store rocksdb:/var/lib/quadpod/store
+systemctl start quadpod
+```
+
+`quadpod owner reset` deletes every credential and every session of the account, prints how
+many of each it deleted, and exits. App approvals stay. It finds the store the way the pod
+does: from `--rdf-store`, from `POD_RDF_STORE`, or from the `rdf_store` key of the file
+`--config` names, so `quadpod owner reset --config /etc/quadpod.toml` works with the file the
+pod starts from.
+
+The next start finds no credential and logs a setup URL, the same as a first start. Open it
+to set a new password or register a new passkey.
+
+The reset refuses with exit code 1 and changes nothing in two cases:
+
+- The pod is running on the store. RocksDB lets one process hold the directory, so the
+  command prints `the pod is running on this store; stop it first`. Stop the pod and run it
+  again.
+- The store is `memory`. A new process opens an empty memory store, so there is nothing to
+  reset; restarting the pod already starts with setup.
+
 ## Behind a reverse proxy
 
 <Status label="Prototype" checked="2026-09-22">No reverse-proxy setup is on record, and a `--base-uri` that differs from the URL clients type refuses every authenticated request.</Status>

@@ -54,7 +54,7 @@
 ## 9. Reset from the host
 
 - [x] 9.1 Implement `quadpod owner reset`: delete every credential and session, refuse with exit code 1 when the store is locked, refuse for `--rdf-store memory`; verify by tests against a stopped and a running RocksDB store
-- [ ] 9.2 Document recovery in `docs/run.mdx`; verify `prose-check` passes and the documented commands match `quadpod owner reset --help`
+- [x] 9.2 Document recovery in `docs/run.mdx`; verify `prose-check` passes and the documented commands match `quadpod owner reset --help`
 
 ## 10. Integration
 

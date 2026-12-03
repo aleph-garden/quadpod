@@ -1,7 +1,7 @@
 //! Account records stay out of every LDP response. The owner reads the
 //! whole pod with full rights, in every RDF format the pod serves, and no
-//! response carries the password hash, passkey material or anything of a
-//! session.
+//! response carries the password hash, passkey material, anything of a
+//! session or an app approval.
 
 use super::fixture::*;
 
@@ -63,6 +63,8 @@ async fn a_full_read_of_the_pod_shows_no_credential() {
     crate::account::set_password(f.store.as_ref(), PASSWORD).await.unwrap();
     let passkey = crate::account::test_passkey(7);
     crate::account::add_passkey(f.store.as_ref(), "laptop", &passkey).await.unwrap();
+    let app = "https://app.example/client-id-for-the-crawl";
+    crate::account::approve(f.store.as_ref(), app, std::time::SystemTime::now()).await.unwrap();
     let mut browser = super::browser::Browser::new(&f);
     super::sign_in::sign_in(&mut browser, PASSWORD).await;
     let session_id = browser.cookie("qp_session").expect("signed in").to_owned();
@@ -90,6 +92,8 @@ async fn a_full_read_of_the_pod_shows_no_credential() {
         ("session ID hash", session.session_id_hash),
         ("session CSRF token", session.csrf),
         ("session record", "lastUse".to_string()),
+        ("approved client ID", app.to_string()),
+        ("approval record", "clientId".to_string()),
     ];
 
     let (visited, seen) = crawl(&f).await;

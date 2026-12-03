@@ -58,7 +58,7 @@
 
 ## 10. Integration
 
-- [ ] 10.1 End-to-end test on a RocksDB store: start, read the setup URL from the log, set a password, sign out, sign in, add a passkey, approve a client ID, revoke it, run `owner reset` with the pod stopped, restart and see a new setup URL
+- [x] 10.1 End-to-end test on a RocksDB store: start, read the setup URL from the log, set a password, sign out, sign in, add a passkey, approve a client ID, revoke it, run `owner reset` with the pod stopped, restart and see a new setup URL
 - [ ] 10.2 Add to the SPARQL endpoint's issue that it must exclude every `urn:quadpod:` graph, `urn:quadpod:account` included; verify the issue comment exists
 - [ ] 10.3 Run `just check`; verify it passes
 

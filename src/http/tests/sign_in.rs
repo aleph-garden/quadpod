@@ -154,7 +154,7 @@ async fn signing_out_deletes_the_record_and_clears_the_cookie() {
     let mut old = Browser::new(&f);
     old.set("qp_session", &id);
     assert!(session_of(&f, &old).await.is_none(), "the session record remains");
-    assert!(b.get("/.account/").await.body.contains("Not signed in"));
+    assert_eq!(b.get("/.account/").await.status, StatusCode::SEE_OTHER, "the browser is still signed in");
 }
 
 /// A form on another origin that posts the sign-out carries the session

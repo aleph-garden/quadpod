@@ -113,25 +113,58 @@ async fn submit(_: csrf::CsrfForm<serde::de::IgnoredAny>) -> Response {
     StatusCode::NOT_FOUND.into_response()
 }
 
-/// The account page.
+/// The account page. A browser without a session goes to the sign-in page,
+/// which returns it here.
 async fn home(State(st): State<AppState>, headers: HeaderMap) -> Response {
-    match signed_in(&st, &headers).await {
-        Ok(Some(s)) => html(
-            StatusCode::OK,
-            "Account",
-            &format!(
-                r#"<p>Signed in as {}.</p>
-<form method="post" action="logout">
-<input type="hidden" name="csrf" value="{}">
-<button>Sign out</button>
-</form>"#,
-                escape(s.webid.as_str()),
-                escape(&s.csrf),
-            ),
-        ),
-        Ok(None) => html(StatusCode::OK, "Account", "<p>Not signed in.</p>"),
-        Err(e) => super::internal_error(&e),
+    match owner(&st, &headers).await {
+        Ok(s) => account_page(&st, &s, StatusCode::OK, None).await,
+        Err(res) => res,
     }
+}
+
+/// The signed-in session of a request, or the answer that sends a browser
+/// without one to the sign-in page and back to the account page.
+async fn owner(st: &AppState, headers: &HeaderMap) -> Result<SignedIn, Response> {
+    match signed_in(st, headers).await {
+        Ok(Some(s)) => Ok(s),
+        Ok(None) => Err(see_other(&on_pod(st, "/.account/login?return=/.account/"))),
+        Err(e) => Err(super::internal_error(&e)),
+    }
+}
+
+/// The account page for the session `s`, with `message` above it. Its four
+/// sections are the password, the passkeys, the sessions and the approved
+/// apps.
+async fn account_page(st: &AppState, s: &SignedIn, status: StatusCode, message: Option<&str>) -> Response {
+    let store = st.store.as_ref();
+    let (has_password, passkeys) = match (account::has_password(store).await, account::passkeys(store).await) {
+        (Ok(p), Ok(k)) => (p, k),
+        (Err(e), _) | (_, Err(e)) => return super::internal_error(&e),
+    };
+    let csrf = escape(&s.csrf);
+    let message = message.map(|m| format!("<p>{}</p>\n", escape(m))).unwrap_or_default();
+    let password = if has_password { "The account has a password." } else { "The account has no password." };
+    let passkeys: String = passkeys
+        .iter()
+        .map(|k| format!("<li>{}, added {}</li>\n", escape(&k.label), escape(&k.created)))
+        .collect();
+    let body = format!(
+        r#"<h1>Account</h1>
+{message}<p>Signed in as {webid}.</p>
+<form method="post" action="logout">
+<input type="hidden" name="csrf" value="{csrf}">
+<button>Sign out</button>
+</form>
+<h2>Password</h2>
+<p>{password}</p>
+<h2>Passkeys</h2>
+<ul>
+{passkeys}</ul>
+<h2>Sessions</h2>
+<h2>Apps</h2>"#,
+        webid = escape(s.webid.as_str()),
+    );
+    html(status, "Account", &body)
 }
 
 #[derive(serde::Deserialize)]

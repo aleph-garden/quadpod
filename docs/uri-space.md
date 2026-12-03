@@ -12,23 +12,29 @@ auxiliary has its own URL and you write it like anything else, and it is bound t
 rather than merely sitting next to it. What that binding costs and buys is
 [its own section](#auxiliary-resources) below.
 
-## Your space, and the two segments that are not
+## Your space, and the three segments that are not
 
-Almost every path this pod serves is yours. Exactly two first-level segments are reserved:
+Almost every path this pod serves is yours. Exactly three first-level segments are reserved:
 
 | Path | Meaning |
 |---|---|
 | `/.aux/…` | auxiliary resources: your data, with a meaning the server has to understand |
 | `/.well-known/…` | origin infrastructure (RFC 8615): the server's, and never writable |
+| `/.account/…` | the pod's own pages: setup, sign-in, consent and your account; the server's, and never writable |
 | everything else | ordinary resources and containers |
 
 That is the whole reservation. `/.hidden`, `/.config`, `/notes/.env` and any other
 dot-prefixed name are ordinary resources with no special treatment. The reservation costs
-you the two names `.aux` and `.well-known` at the root, and nothing else, ever.
+you the three names `.aux`, `.well-known` and `.account` at the root, and nothing else.
 
 **One segment for a whole class, and none for a feature.** Every auxiliary kind lives inside
-`/.aux/`, and every well-known name inside `/.well-known/`, so adding either later takes
-nothing away from you at that point.
+`/.aux/`, every well-known name inside `/.well-known/`, and every server page inside
+`/.account/`, so adding any of them later takes nothing away from you at that point.
+
+A segment takes a name away from every pod, so the pod reserves one only for a class of URLs
+that no existing segment can hold. Pages a person signs in on are such a class: they belong to
+no resource, so no auxiliary can carry them, and they are neither metadata nor registered
+names, which is what `/.well-known/` holds. That is why `/.account/` exists.
 
 ## `/box` and `/box/` are two names, and only one of them may exist
 
@@ -185,6 +191,28 @@ The reservation is unconditional, and serving it takes an origin. In a path-base
 (`https://host/{user}/`) `/.well-known/` sits above the pod's base URI and is no part of
 its space at all, which is why `--op-signing-keys` refuses the start on a base URI with a
 path: a verifier cannot find an issuer whose discovery document sits below the origin.
+
+## `/.account/` is reserved for the pod's own pages
+
+The pod serves the pages a person uses to set it up, sign in, approve an app and manage the
+account under `/.account/`. They belong to no resource, and nothing inside the segment is
+yours:
+
+- **Only `GET` and `POST` are routed.** `PUT`, `DELETE` and `PATCH` anywhere under
+  `/.account/`, the bare `/.account` and `/.account/` included, answer `405`, with or without
+  the owner's credentials. No LDP handler runs and no WAC decision is taken. A `POST` reaches
+  a page's form, never a container, and a `Slug: .account` at the root allocates nothing.
+- **The pages authenticate by cookie.** A request under `/.account/` passes the DPoP check
+  untouched: no credential is read there, so none is refused there either.
+- **Every `POST` carries a CSRF token**, and one without a valid token answers `403` before
+  anything changes.
+- **No answer is cached or framed.** Every response, refusals included, carries
+  `Cache-Control: no-store` and `Content-Security-Policy: frame-ancestors 'none'`.
+- **The root listing never names it.** No resource can exist under the segment, so no
+  container lists one.
+
+The name is the one Community Solid Server uses for the same pages, so an operator moving
+between the two finds them at the same path.
 
 ## Do not construct auxiliary URLs, discover them
 

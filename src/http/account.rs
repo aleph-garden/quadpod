@@ -63,6 +63,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/.account/", get(home).post(submit))
         .route("/.account/setup", get(setup_page).post(setup_submit))
         .route("/.account/login", get(login_page).post(login_submit))
+        .route("/.account/logout", axum::routing::post(logout))
         .route("/.account/{*rest}", get(page).post(submit))
         .layer(axum::middleware::map_response(protect))
 }
@@ -91,7 +92,19 @@ async fn submit(_: csrf::CsrfForm<serde::de::IgnoredAny>) -> Response {
 /// The account page.
 async fn home(State(st): State<AppState>, headers: HeaderMap) -> Response {
     match signed_in(&st, &headers).await {
-        Ok(Some(s)) => html(StatusCode::OK, "Account", &format!("<p>Signed in as {}.</p>", escape(s.webid.as_str()))),
+        Ok(Some(s)) => html(
+            StatusCode::OK,
+            "Account",
+            &format!(
+                r#"<p>Signed in as {}.</p>
+<form method="post" action="logout">
+<input type="hidden" name="csrf" value="{}">
+<button>Sign out</button>
+</form>"#,
+                escape(s.webid.as_str()),
+                escape(&s.csrf),
+            ),
+        ),
         Ok(None) => html(StatusCode::OK, "Account", "<p>Not signed in.</p>"),
         Err(e) => super::internal_error(&e),
     }
@@ -228,6 +241,31 @@ fn login_form(status: StatusCode, message: Option<&str>) -> Response {
     );
     let mut res = html(status, "Sign in", &body);
     res.headers_mut().append(header::SET_COOKIE, cookie);
+    res
+}
+
+/// Sign out: delete the request's session record, clear the cookie and
+/// send the browser to the sign-in page.
+async fn logout(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    _: csrf::CsrfForm<serde::de::IgnoredAny>,
+) -> Response {
+    match signed_in(&st, &headers).await {
+        Ok(Some(s)) => {
+            if let Err(e) = account::end_session(st.store.as_ref(), &s.session_id_hash).await {
+                return super::internal_error(&e);
+            }
+        }
+        Ok(None) => {}
+        Err(e) => return super::internal_error(&e),
+    }
+    let mut res = see_other(&format!("{}.account/login", st.space.root().graph_iri()));
+    res.headers_mut().append(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&format!("{SESSION_COOKIE}=; Path=/.account/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"))
+            .expect("a static cookie is a valid header value"),
+    );
     res
 }
 

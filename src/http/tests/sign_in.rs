@@ -136,3 +136,35 @@ async fn a_signed_in_post_needs_the_session_csrf_token() {
     let page = b.post("/.account/notes", &[("csrf", "planted-double-submit-token")]).await;
     assert_eq!(page.status, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn signing_out_deletes_the_record_and_clears_the_cookie() {
+    let f = pod().await;
+    let mut b = Browser::new(&f);
+    sign_in(&mut b, PASSWORD).await;
+    let id = b.cookie("qp_session").unwrap().to_owned();
+    let csrf = b.get("/.account/").await.field("csrf");
+    let page = b.post("/.account/logout", &[("csrf", &csrf)]).await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
+    let cleared = page.set_cookie("qp_session").expect("the cookie is cleared");
+    for attribute in ["Max-Age=0", "Path=/.account/"] {
+        assert!(cleared.split("; ").any(|a| a == attribute), "{attribute} missing from {cleared}");
+    }
+    assert!(b.cookie("qp_session").is_none());
+    let mut old = Browser::new(&f);
+    old.set("qp_session", &id);
+    assert!(session_of(&f, &old).await.is_none(), "the session record remains");
+    assert!(b.get("/.account/").await.body.contains("Not signed in"));
+}
+
+/// A form on another origin that posts the sign-out carries the session
+/// cookie and no token, and changes nothing.
+#[tokio::test]
+async fn a_sign_out_without_the_csrf_token_keeps_the_session() {
+    let f = pod().await;
+    let mut b = Browser::new(&f);
+    sign_in(&mut b, PASSWORD).await;
+    let page = b.post("/.account/logout", &[]).await;
+    assert_eq!(page.status, StatusCode::FORBIDDEN);
+    assert!(session_of(&f, &b).await.is_some());
+}

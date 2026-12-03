@@ -9,7 +9,7 @@ use super::{Agent, AuthError};
 
 /// The collaborators [`authenticate`] verifies a request's credentials
 /// against: the issuer's published keys, the WebID-issuer trust binding, the
-/// (optional) issuer allowlist / audience config, and the replay set the
+/// (optional) issuer allowlist, and the replay set the
 /// accepted proof's `jti` is recorded in. Bundled into one struct (rather
 /// than four separate parameters) to keep `authenticate`'s argument count
 /// sane: these are always supplied together by the caller (`AppState` in
@@ -51,11 +51,10 @@ pub struct AuthDeps<'a> {
 /// control. If `trusted_issuers` is `None`, every issuer proceeds to that
 /// binding check (open federation).
 ///
-/// After the access token's signature is verified, if `config.expected_audience`
-/// is `Some(value)`, `value` must appear in the token's (verified) `aud` claim
-/// or the request is rejected as [`AuthError::WrongAudience`], defense-in-depth
-/// so a token minted for a different resource server isn't accepted here. If
-/// `expected_audience` is `None`, this check is skipped (backward-compatible).
+/// The token's `aud` is not checked. Solid-OIDC tokens name `solid`, meaning
+/// any Solid server, and DPoP binds each request to the client's key and to
+/// this request's method and URL, which is what keeps a token from being
+/// replayed elsewhere.
 pub async fn authenticate(
     auth_header: Option<&str>,
     dpop_header: Option<&str>,
@@ -80,12 +79,6 @@ pub async fn authenticate(
     }
 
     let claims = verify_access_token(token, deps.resolver, now_unix).await?;
-
-    if let Some(expected) = &deps.config.expected_audience {
-        if !claims.audience.iter().any(|a| a == expected) {
-            return Err(AuthError::WrongAudience);
-        }
-    }
 
     if !deps
         .webid_verifier
@@ -349,7 +342,6 @@ mod tests {
         webids.allow("https://alice.example/card#me", "https://idp.example/");
         let cfg = crate::auth::config::AuthConfig {
             trusted_issuers: Some(["https://ONLY-this.example/".to_string()].into_iter().collect()),
-            ..Default::default()
         };
         let at = idp.mint_access_token("https://alice.example/card#me", &client.jkt(), 9_999_999_999);
         let proof = client.mint_dpop("https://pod.toph.so/foo", "GET", 1_000, "jti-allow");
@@ -376,7 +368,6 @@ mod tests {
         webids.allow("https://alice.example/card#me", "https://idp.example/");
         let cfg = AuthConfig {
             trusted_issuers: Some(["https://idp.example".to_string()].into_iter().collect()),
-            ..Default::default()
         };
         let at = idp.mint_access_token(
             "https://alice.example/card#me",
@@ -397,67 +388,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn matching_audience_is_accepted_when_expected_set() {
+    async fn any_token_aud_is_accepted() {
         let idp = TestIdp::new();
         let client = TestClient::new();
         let resolver = StaticJwksResolver::new("https://idp.example/", idp.jwks());
         let mut webids = StaticWebIdIssuers::new();
         webids.allow("https://alice.example/card#me", "https://idp.example/");
-        let cfg = AuthConfig {
-            expected_audience: Some("https://pod.toph.so/".to_string()),
-            ..Default::default()
-        };
-        let at = idp.mint_access_token_aud(
-            "https://alice.example/card#me",
-            &client.jkt(),
-            9_999_999_999,
-            &["solid", "https://pod.toph.so/"],
-        );
-        let proof = client.mint_dpop("https://pod.toph.so/foo", "GET", 1_000, "jti-aud-ok");
-        let replay = InMemoryJtiReplayStore::new();
-        let deps = AuthDeps {
-            resolver: &resolver, webid_verifier: &webids, config: &cfg, replay: &replay,
-        };
-        let agent = authenticate(Some(&format!("DPoP {at}")), Some(&proof), "GET",
-            "https://pod.toph.so/foo", deps, 1_010).await.unwrap();
-        assert_eq!(agent, Agent::WebId("https://alice.example/card#me".into()));
-    }
-
-    #[tokio::test]
-    async fn wrong_audience_is_rejected_when_expected_set() {
-        let idp = TestIdp::new();
-        let client = TestClient::new();
-        let resolver = StaticJwksResolver::new("https://idp.example/", idp.jwks());
-        let mut webids = StaticWebIdIssuers::new();
-        webids.allow("https://alice.example/card#me", "https://idp.example/");
-        let cfg = AuthConfig {
-            expected_audience: Some("https://pod.toph.so/".to_string()),
-            ..Default::default()
-        };
-        let at = idp.mint_access_token_aud(
-            "https://alice.example/card#me",
-            &client.jkt(),
-            9_999_999_999,
-            &["https://other-rs.example/"],
-        );
-        let proof = client.mint_dpop("https://pod.toph.so/foo", "GET", 1_000, "jti-aud-bad");
-        let replay = InMemoryJtiReplayStore::new();
-        let deps = AuthDeps {
-            resolver: &resolver, webid_verifier: &webids, config: &cfg, replay: &replay,
-        };
-        let r = authenticate(Some(&format!("DPoP {at}")), Some(&proof), "GET",
-            "https://pod.toph.so/foo", deps, 1_010).await;
-        assert!(matches!(r, Err(AuthError::WrongAudience)));
-    }
-
-    #[tokio::test]
-    async fn no_expected_audience_succeeds_regardless_of_token_aud() {
-        let idp = TestIdp::new();
-        let client = TestClient::new();
-        let resolver = StaticJwksResolver::new("https://idp.example/", idp.jwks());
-        let mut webids = StaticWebIdIssuers::new();
-        webids.allow("https://alice.example/card#me", "https://idp.example/");
-        let cfg = AuthConfig::default(); // expected_audience: None
+        let cfg = AuthConfig::default();
         let at = idp.mint_access_token_aud(
             "https://alice.example/card#me",
             &client.jkt(),

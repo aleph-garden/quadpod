@@ -253,7 +253,6 @@ blob_store   = "local:/var/lib/quadpod/blobs"
 listen       = "127.0.0.1:3000"
 
 trusted_issuers       = ["https://idp.toph.so/"]
-expected_audience     = "https://pod.toph.so/"
 allow_insecure_hosts  = []
 op_signing_keys       = "/var/lib/quadpod/op-keys.json"  # naming it turns the OP on;
                                                             # omit the key entirely to stay

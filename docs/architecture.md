@@ -210,7 +210,6 @@ names, `Location`, `Link: rel="acl"`, containment, `htu`.
 | `--base-uri` | `POD_BASE_URI` | the public URL this pod answers as |
 | `--owner-webid` | `POD_OWNER_WEBID` | who the root ACL grants control to |
 | `--trusted-issuer` | `POD_TRUSTED_ISSUERS` | issuers whose tokens are considered |
-| `--expected-audience` | `POD_EXPECTED_AUDIENCE` | required `aud` |
 | `--rdf-store` | `POD_RDF_STORE` | `memory` or `rocksdb:<dir>` |
 | `--blob-store` | `POD_BLOB_STORE` | `memory` or `local:<dir>` |
 | `--listen` | `POD_LISTEN` | socket, loopback by default |

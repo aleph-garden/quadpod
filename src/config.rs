@@ -55,10 +55,6 @@ pub struct Config {
     #[arg(long = "trusted-issuer", env = "POD_TRUSTED_ISSUERS", value_delimiter = ',')]
     pub trusted_issuers: Vec<String>,
 
-    /// Expected access-token `aud` value. Unset = no audience check.
-    #[arg(long, env = "POD_EXPECTED_AUDIENCE")]
-    pub expected_audience: Option<String>,
-
     /// A host the operator vouches for: the private-IP filter and the
     /// https-only rule do not apply to it. Repeatable. `host` opens every
     /// port on that host; `host:port` opens only that port. Everything
@@ -162,7 +158,6 @@ struct FileConfig {
     base_uri: Option<String>,
     owner_webid: Option<String>,
     trusted_issuers: Option<Vec<String>>,
-    expected_audience: Option<String>,
     allow_insecure_hosts: Option<Vec<String>>,
     listen: Option<String>,
     reset_root_acl: Option<bool>,
@@ -209,7 +204,6 @@ impl FileConfig {
         for (key, value) in [
             ("base_uri", &self.base_uri),
             ("owner_webid", &self.owner_webid),
-            ("expected_audience", &self.expected_audience),
             ("listen", &self.listen),
             ("rdf_store", &self.rdf_store),
             ("blob_store", &self.blob_store),
@@ -398,7 +392,6 @@ impl Config {
             .collect();
         AuthConfig {
             trusted_issuers: if set.is_empty() { None } else { Some(set) },
-            expected_audience: self.expected_audience.clone(),
         }
     }
 
@@ -538,6 +531,21 @@ mod tests {
         std::fs::remove_file(&p).ok();
     }
 
+    // Solid tokens carry `aud: ["solid", <client>]` and never a pod's URL, so
+    // a required audience refuses every ordinary Solid login. The pod has no
+    // audience setting, and a file or flag naming one refuses the start
+    // rather than letting the operator believe a check is in force.
+    #[test]
+    fn expected_audience_refuses_the_start() {
+        let p = write_temp_toml("expected_audience = \"https://pod.toph.so/\"\n");
+        assert!(FileConfig::read(&p).is_err());
+        std::fs::remove_file(&p).ok();
+        assert!(parse(&[
+            "--owner-webid", "https://a.example/#me",
+            "--expected-audience", "https://pod.toph.so/",
+        ]).is_err());
+    }
+
     #[test]
     fn malformed_toml_refuses_the_start() {
         let p = write_temp_toml("owner_webid = \n");
@@ -565,13 +573,11 @@ mod tests {
             "--owner-webid", "https://alice.example/card#me",
             "--trusted-issuer", "https://idp.example/",
             "--trusted-issuer", "https://other.example/",
-            "--expected-audience", "https://pod.toph.so/",
             "--listen", "0.0.0.0:8080",
         ]).expect("parses");
         assert_eq!(c.base_uri.root().graph_iri(), "https://pod.toph.so/");
         assert_eq!(c.owner_webid, "https://alice.example/card#me");
         assert_eq!(c.trusted_issuers.len(), 2);
-        assert_eq!(c.expected_audience.as_deref(), Some("https://pod.toph.so/"));
         assert_eq!(c.listen.to_string(), "0.0.0.0:8080");
     }
 

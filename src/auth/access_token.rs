@@ -117,8 +117,8 @@ pub async fn verify_access_token(
 /// Parse an `aud` claim value from a VERIFIED payload into a `Vec<String>`.
 /// Solid-OIDC access tokens carry `aud` as either a single JSON string or a
 /// JSON array of strings; a missing claim (or one of any other shape)
-/// yields an empty `Vec` rather than an error, since `aud` enforcement is
-/// optional (gated on `AuthConfig::expected_audience` in `authenticate`).
+/// yields an empty `Vec` rather than an error, since the pod enforces no
+/// audience (see `authenticate`).
 fn parse_audience(claim: Option<&Value>) -> Vec<String> {
     match claim {
         Some(Value::String(s)) => vec![s.clone()],

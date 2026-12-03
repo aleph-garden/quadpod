@@ -70,7 +70,7 @@ The pod carries the core of its own issuer ([ADR-9](decisions.md#adr-9)), and no
 hands a token to a client yet. Every token today comes from an identity provider you run
 elsewhere.
 
-### Trusted issuers and audience
+### Trusted issuers
 
 <Status label="Prototype" checked="2026-09-22">Without `--trusted-issuer`, any issuer on the internet may present a token, and the pod fetches that issuer's keys before the WebID check can refuse it.</Status>
 
@@ -80,10 +80,11 @@ refused before the pod fetches anything. The comparison ignores a trailing slash
 `--trusted-issuer` at all, every issuer proceeds to the WebID check, which remains the
 control that decides who a token may speak for.
 
-`--expected-audience` names a value the token's `aud` claim must contain. Unset, the pod
-checks no audience. Solid-OIDC asks issuers to put `solid` in `aud`, and the tokens this
-pod's issuer core mints carry exactly that. Both flags are listed with their environment
-variables in the [configuration reference](reference/configuration.md).
+The pod checks no `aud` claim. Solid-OIDC puts `solid` in it, which names every Solid
+server, and leaves the pod's own URL out, so requiring that URL would refuse every ordinary
+Solid login. A stolen token stays useless elsewhere because each request also carries a DPoP
+proof signed with the client's key for that request's method and URL. The flags are listed
+with their environment variables in the [configuration reference](reference/configuration.md).
 
 ### Plain bearer tokens
 

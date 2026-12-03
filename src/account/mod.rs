@@ -27,6 +27,7 @@ pub fn random_token() -> String {
 mod passkey;
 mod password;
 mod reset;
+mod session;
 mod setup;
 
 pub use passkey::{add_passkey, passkeys, remove_passkey, PasskeyRecord};
@@ -36,6 +37,7 @@ pub use password::{
     check_password, has_password, remove_password, set_password, verify_password, PasswordError,
 };
 pub use reset::{reset, reset_store, ResetError, ResetReport};
+pub use session::{create_session, end_session, session, sweep_sessions, NewSession, SignedIn};
 pub use setup::Setup;
 
 use crate::store::{SparqlStore, StoreError};

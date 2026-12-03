@@ -99,6 +99,19 @@ async fn main() {
     quadpod::wac::provision::provision_root_acl(
         state.store.as_ref(), &state.space, &cfg.owner_webid, cfg.reset_root_acl,
     ).await.expect("provision root ACL");
+    // A lookup refuses an expired session on its own; the sweep deletes the
+    // records of sessions nobody presents again.
+    let sweep_store = state.store.clone();
+    tokio::spawn(async move {
+        let mut hourly = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
+        loop {
+            hourly.tick().await;
+            let now = std::time::SystemTime::now();
+            if let Err(e) = quadpod::account::sweep_sessions(sweep_store.as_ref(), now).await {
+                tracing::error!(error = %e, "session sweep failed");
+            }
+        }
+    });
     let listener = tokio::net::TcpListener::bind(cfg.listen).await.unwrap();
     tracing::info!("quadpod listening on {}", cfg.listen);
     axum::serve(listener, router(state))

@@ -124,6 +124,48 @@ pub struct Config {
     pub max_body_bytes: usize,
 }
 
+/// What one run of `quadpod` does: start the pod, or run a subcommand
+/// against the pod's store and exit.
+#[derive(Debug)]
+pub enum Invocation {
+    /// No subcommand: start the pod with this configuration.
+    Serve(Config),
+    /// `quadpod owner …`.
+    Owner(OwnerCommand),
+}
+
+// The subcommands, beside `Config`'s flags on the same top-level command. A
+// plain comment: clap turns a doc comment here into the top-level `about`.
+#[derive(clap::Subcommand, Debug)]
+enum Subcommand {
+    /// Manage the owner's account from the host.
+    #[command(subcommand)]
+    Owner(OwnerCommand),
+}
+
+#[derive(clap::Subcommand, Debug, Clone)]
+pub enum OwnerCommand {
+    /// Delete every credential and every session of the owner's account.
+    /// App approvals stay. Run it while the pod is stopped; the next start
+    /// offers setup again.
+    Reset(StoreArgs),
+}
+
+/// The flags a subcommand needs to open the pod's store. Names, environment
+/// variables and file keys are `Config`'s own, so a subcommand finds the
+/// store the pod uses from the same command line, environment or file.
+#[derive(clap::Args, Debug, Clone)]
+pub struct StoreArgs {
+    /// The TOML file the pod reads. Only its `rdf_store` key applies here.
+    #[arg(long, env = "POD_CONFIG")]
+    pub config: Option<std::path::PathBuf>,
+
+    /// Where the RDF lives, in the form `--rdf-store` takes when starting
+    /// the pod.
+    #[arg(long, env = "POD_RDF_STORE", default_value = "memory")]
+    pub rdf_store: String,
+}
+
 /// Where `--base-uri` becomes the space it names.
 ///
 /// A `value_parser` rather than a check after the parse, so that a bad value
@@ -242,7 +284,7 @@ impl FileConfig {
 /// Deliberately looser than clap: it does not stop at a `--` separator, it
 /// takes the first `--config` rather than rejecting a repeat, and it does not
 /// check whether the value looks like another flag. Every input where that
-/// looseness would matter is one the real parse in [`Config::try_load_from`]
+/// looseness would matter is one the real parse in [`Invocation::try_load_from`]
 /// refuses to start on, so none of them can run a pod against the wrong file.
 fn config_path_from<I, T>(argv: I) -> Option<std::path::PathBuf>
 where
@@ -280,10 +322,34 @@ where
 /// change. And a repeatable flag given on the command line replaces the file's
 /// whole list rather than appending to it, because clap skips defaults entirely
 /// for an argument that is present, the same rule as every other rung.
+///
+/// The subcommands belong to the same command. A pod flag beside a subcommand is
+/// refused (`args_conflicts_with_subcommands`), and a subcommand lifts the
+/// pod's required arguments (`subcommand_negates_reqs`).
 fn command_with(defaults: std::collections::BTreeMap<&'static str, Vec<String>>) -> clap::Command {
-    use clap::CommandFactory;
-    let mut cmd = Config::command();
-    for (id, values) in defaults {
+    use clap::{CommandFactory, Subcommand as _};
+    let cmd = Subcommand::augment_subcommands(Config::command())
+        .args_conflicts_with_subcommands(true)
+        .subcommand_negates_reqs(true);
+    with_defaults(cmd, &defaults)
+}
+
+/// Install `defaults` on every argument of `cmd` and of its subcommands that
+/// carries one of their ids. A subcommand takes a subset of `Config`'s
+/// arguments, so a file key it has no argument for is skipped there.
+fn with_defaults(
+    mut cmd: clap::Command,
+    defaults: &std::collections::BTreeMap<&'static str, Vec<String>>,
+) -> clap::Command {
+    let subcommands: Vec<String> =
+        cmd.get_subcommands().map(|s| s.get_name().to_string()).collect();
+    for name in subcommands {
+        cmd = cmd.mut_subcommand(name, |s| with_defaults(s, defaults));
+    }
+    for (id, values) in defaults.clone() {
+        if !cmd.get_arguments().any(|a| a.get_id() == id) {
+            continue;
+        }
         // `required(false)` alongside the default: clap's own required check
         // looks only at whether the value came from the command line or the
         // environment (`ValueSource::is_explicit`), never at whether a
@@ -344,13 +410,13 @@ fn blame_file(
     clap::Error::raw(err.kind(), format!("{}: `{key}`: {msg}\n", path.display()))
 }
 
-impl Config {
-    /// This process's configuration, from the real argv and environment.
+impl Invocation {
+    /// This process's invocation, from the real argv and environment.
     pub fn load() -> Result<Self, clap::Error> {
         Self::try_load_from(std::env::args_os())
     }
 
-    /// [`Config::load`] against a supplied argv, which makes the file
+    /// [`Invocation::load`] against a supplied argv, which makes the file
     /// reachable from a test: the path arrives as `--config <tmpfile>` rather
     /// than from a fixed location.
     pub fn try_load_from<I, T>(argv: I) -> Result<Self, clap::Error>
@@ -363,7 +429,7 @@ impl Config {
         let argv: Vec<std::ffi::OsString> = argv.into_iter().map(Into::into).collect();
         let Some(path) = config_path_from(argv.clone()) else {
             let matches = command_with(Default::default()).try_get_matches_from(argv)?;
-            return <Self as clap::FromArgMatches>::from_arg_matches(&matches);
+            return Self::from_matches(&matches);
         };
         let defaults = FileConfig::read(&path)?.as_defaults();
         let cmd = command_with(defaults.clone());
@@ -379,9 +445,23 @@ impl Config {
         let matches = cmd
             .try_get_matches_from(argv)
             .map_err(|e| blame_file(e, &path, &from_file))?;
-        <Self as clap::FromArgMatches>::from_arg_matches(&matches)
+        Self::from_matches(&matches)
     }
 
+    /// `Config` is read only when no subcommand was given: with one, the
+    /// pod's required arguments may be absent.
+    fn from_matches(matches: &clap::ArgMatches) -> Result<Self, clap::Error> {
+        use clap::FromArgMatches;
+        if matches.subcommand().is_none() {
+            return Config::from_arg_matches(matches).map(Self::Serve);
+        }
+        match Subcommand::from_arg_matches(matches)? {
+            Subcommand::Owner(c) => Ok(Self::Owner(c)),
+        }
+    }
+}
+
+impl Config {
     pub fn auth_config(&self) -> AuthConfig {
         let set: HashSet<String> = self
             .trusted_issuers
@@ -880,8 +960,66 @@ mod tests {
         );
     }
 
+    fn invoke(args: &[&str]) -> Result<Invocation, clap::Error> {
+        Invocation::try_load_from(std::iter::once("quadpod").chain(args.iter().copied()))
+    }
+
     fn load(args: &[&str]) -> Result<Config, clap::Error> {
-        Config::try_load_from(std::iter::once("quadpod").chain(args.iter().copied()))
+        match invoke(args)? {
+            Invocation::Serve(c) => Ok(c),
+            other => panic!("expected the pod to start, got {other:?}"),
+        }
+    }
+
+    fn owner_reset(args: &[&str]) -> StoreArgs {
+        match invoke(args).expect("parses") {
+            Invocation::Owner(OwnerCommand::Reset(a)) => a,
+            other => panic!("expected `owner reset`, got {other:?}"),
+        }
+    }
+
+    // A subcommand works on the store alone, so the owner WebID the pod
+    // needs to start is not asked for.
+    #[test]
+    fn owner_reset_needs_no_owner_webid() {
+        let a = owner_reset(&["owner", "reset", "--rdf-store", "rocksdb:/srv/store"]);
+        assert_eq!(a.rdf_store, "rocksdb:/srv/store");
+    }
+
+    #[test]
+    fn owner_reset_defaults_to_the_memory_store() {
+        assert_eq!(owner_reset(&["owner", "reset"]).rdf_store, "memory");
+    }
+
+    // The file the pod starts from names the store, and `owner reset` reads
+    // the same file, including the keys only the pod itself uses.
+    #[test]
+    fn owner_reset_reads_the_store_from_the_config_file() {
+        let p = write_temp_toml(concat!(
+            "owner_webid = \"https://file.example/#me\"\n",
+            "rdf_store = \"rocksdb:/srv/from-file\"\n",
+            "listen = \"127.0.0.1:9999\"\n",
+        ));
+        let a = owner_reset(&["owner", "reset", "--config", p.to_str().unwrap()]);
+        assert_eq!(a.rdf_store, "rocksdb:/srv/from-file");
+        assert_eq!(a.config.as_deref(), Some(p.as_path()));
+        let a = owner_reset(&[
+            "owner", "reset", "--config", p.to_str().unwrap(), "--rdf-store", "rocksdb:/srv/flag",
+        ]);
+        assert_eq!(a.rdf_store, "rocksdb:/srv/flag", "a flag beats the file");
+        std::fs::remove_file(&p).ok();
+    }
+
+    // A pod flag before the subcommand would be silently ignored by it, so
+    // the two refuse to mix.
+    #[test]
+    fn pod_flags_and_a_subcommand_refuse_to_mix() {
+        assert!(invoke(&["--owner-webid", "https://a.example/#me", "owner", "reset"]).is_err());
+    }
+
+    #[test]
+    fn an_unknown_subcommand_refuses_the_start() {
+        assert!(invoke(&["owner", "delete"]).is_err());
     }
 
     #[test]

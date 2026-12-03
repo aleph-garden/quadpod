@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use quadpod::{auth::{GuardedClient, HttpJwksResolver, HttpWebIdIssuers, InMemoryJtiReplayStore},
-    config::Config, http::{AppState, router}};
+    config::{Invocation, OwnerCommand}, http::{AppState, router}};
 
 #[tokio::main]
 async fn main() {
@@ -9,7 +9,10 @@ async fn main() {
     // produced them, so there is nothing left to validate here, and an error
     // in either still names the config file when that is where it came from,
     // which a check at this point could not do.
-    let cfg = Config::load().unwrap_or_else(|e| e.exit());
+    let cfg = match Invocation::load().unwrap_or_else(|e| e.exit()) {
+        Invocation::Serve(cfg) => cfg,
+        Invocation::Owner(command) => std::process::exit(owner(command).await),
+    };
     let space = cfg.base_uri.clone();
     let (fetch_policy, rejected_insecure_hosts) = cfg.try_fetch_policy();
     if !rejected_insecure_hosts.is_empty() {
@@ -93,6 +96,16 @@ async fn main() {
         .await
         .unwrap();
     tracing::info!("quadpod stopped");
+}
+
+/// Runs `quadpod owner …` and returns the process exit code.
+async fn owner(command: OwnerCommand) -> i32 {
+    match command {
+        OwnerCommand::Reset(_) => {
+            eprintln!("quadpod owner reset: not available in this build");
+            2
+        }
+    }
 }
 
 /// Resolves on `SIGTERM` or `SIGINT`, which is what lets `axum::serve` stop

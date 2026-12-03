@@ -2,7 +2,7 @@
 
 ## 1. Groundwork
 
-- [ ] 1.1 Add `argon2`, `webauthn-rs` and a CSPRNG crate to `Cargo.toml`; verify `just check` passes and `cargo audit` reports no new advisory
+- [x] 1.1 Add `argon2`, `webauthn-rs` and a CSPRNG crate to `Cargo.toml`; verify `just check` passes and `cargo audit` reports no new advisory
 - [ ] 1.2 Create the account module that owns `urn:quadpod:account` and add the matching rule to `docs/constraints.md`; verify `arch-check` passes and fails when the IRI is written outside the module
 - [ ] 1.3 Move `Config` under a top-level parser with an optional subcommand, no subcommand starting the pod as today; verify the existing config tests and `tests/configuration_reference.rs` pass unchanged
 

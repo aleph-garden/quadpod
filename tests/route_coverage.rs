@@ -27,7 +27,7 @@ use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use quadpod::{
     auth::AuthConfig,
-    auth::{StaticJwksResolver, StaticWebIdIssuers, Jwks},
+    auth::{Jwks, StaticJwksResolver, StaticWebIdIssuers},
     container,
     http::{router, AppState},
     space::{GraphName, StorageSpace, Target},
@@ -41,10 +41,17 @@ const OWNER: &str = "https://alice.example/card#me";
 async fn app() -> axum::Router {
     let store = Arc::new(OxigraphStore::in_memory().unwrap());
     let space = StorageSpace::new("https://pod.toph.so/").unwrap();
-    container::provision_root(store.as_ref(), &space.root()).await.unwrap();
+    container::provision_root(store.as_ref(), &space.root())
+        .await
+        .unwrap();
     wac::provision::provision_root_acl(
-        store.as_ref(), &space, &oxigraph::model::NamedNode::new(OWNER).unwrap(), false,
-    ).await.unwrap();
+        store.as_ref(),
+        &space,
+        &oxigraph::model::NamedNode::new(OWNER).unwrap(),
+        false,
+    )
+    .await
+    .unwrap();
     // Seed content so that "not found" can never be the reason for a refusal,
     // and seed its ACL too so the reserved namespace is populated as well.
     let Target::Resource(seeded) = space.resolve("/seeded").unwrap() else {
@@ -58,8 +65,14 @@ async fn app() -> axum::Router {
             quadpod::rdf::RdfVersion::Rdf11,
         )
         .unwrap()
-        .quads().iter().cloned().map(oxigraph::model::Triple::from).collect();
-    quadpod::resource::put_rdf(store.as_ref(), &seeded, &t).await.unwrap();
+        .quads()
+        .iter()
+        .cloned()
+        .map(oxigraph::model::Triple::from)
+        .collect();
+    quadpod::resource::put_rdf(store.as_ref(), &seeded, &t)
+        .await
+        .unwrap();
     let acl = seeded.aux(quadpod::space::AuxKind::Acl);
     let acl_triples: Vec<oxigraph::model::Triple> = turtle
         .parse(
@@ -68,20 +81,30 @@ async fn app() -> axum::Router {
                  <http://www.w3.org/ns/auth/acl#accessTo> <{}> ; \
                  <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Control> .",
                 seeded.graph_iri(),
-            ).as_bytes(),
+            )
+            .as_bytes(),
             acl.graph_iri(),
             quadpod::rdf::RdfVersion::Rdf11,
         )
         .unwrap()
-        .quads().iter().cloned().map(oxigraph::model::Triple::from).collect();
-    quadpod::aux::put(store.as_ref(), &acl, &acl_triples).await.unwrap();
+        .quads()
+        .iter()
+        .cloned()
+        .map(oxigraph::model::Triple::from)
+        .collect();
+    quadpod::aux::put(store.as_ref(), &acl, &acl_triples)
+        .await
+        .unwrap();
 
     router(AppState {
         store,
         events: Arc::new(quadpod::notify::Bus::new()),
         blobs: Arc::new(quadpod::blob::ObjectStoreBlobs::in_memory()),
         space,
-        resolver: Arc::new(StaticJwksResolver::new("https://idp.example/", Jwks { keys: vec![] })),
+        resolver: Arc::new(StaticJwksResolver::new(
+            "https://idp.example/",
+            Jwks { keys: vec![] },
+        )),
         webid_verifier: Arc::new(StaticWebIdIssuers::new()),
         auth_config: Arc::new(AuthConfig::default()),
         replay: Arc::new(quadpod::auth::InMemoryJtiReplayStore::new()),
@@ -98,12 +121,19 @@ async fn app() -> axum::Router {
 #[tokio::test]
 async fn no_route_serves_an_unauthenticated_request() {
     let paths = [
-        "/", "/seeded", "/.aux/seeded.acl", "/.aux/.acl", "/box/", "/box/child",
-        "/does-not-exist", "/a/b/c",
+        "/",
+        "/seeded",
+        "/.aux/seeded.acl",
+        "/.aux/.acl",
+        "/box/",
+        "/box/child",
+        "/does-not-exist",
+        "/a/b/c",
         // The `?validate` view is a second handler (`validate_view`) reached
         // through the same `GET` routes, with its own `Guard::probe` call, a
         // query string on an otherwise-covered path is what exercises it.
-        "/seeded?validate", "/box/?validate",
+        "/seeded?validate",
+        "/box/?validate",
     ];
     // HEAD is served by the same handler axum's `get()` route installs, so it
     // is guarded like GET, but this test exists to be structural, and a verb
@@ -144,7 +174,12 @@ async fn no_route_serves_an_unauthenticated_request() {
 /// does.
 #[tokio::test]
 async fn the_unallocated_reserved_namespace_serves_nothing_either() {
-    let paths = ["/.aux", "/.aux/", "/.aux/bogus/x", "/.aux/.aux/seeded.acl.acl"];
+    let paths = [
+        "/.aux",
+        "/.aux/",
+        "/.aux/bogus/x",
+        "/.aux/.aux/seeded.acl.acl",
+    ];
     // OPTIONS belongs here even though it is exempt from the authorization
     // sweep above: it skips the guard, not `classify`, and this is what bounds
     // that exemption.
@@ -161,7 +196,8 @@ async fn the_unallocated_reserved_namespace_serves_nothing_either() {
                 .unwrap();
             let status = app.oneshot(req).await.unwrap().status();
             assert_eq!(
-                status, StatusCode::NOT_FOUND,
+                status,
+                StatusCode::NOT_FOUND,
                 "{method} {path} returned {status}, expected 404 — is it addressable?"
             );
         }

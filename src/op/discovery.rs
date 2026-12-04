@@ -46,8 +46,14 @@ mod tests {
         let doc = document(&space, &keys);
         assert_eq!(doc["issuer"], "https://pod.toph.so/");
         assert_eq!(doc["jwks_uri"], "https://pod.toph.so/.well-known/jwks.json");
-        assert_eq!(doc["scopes_supported"], serde_json::json!(["openid", "webid", "offline_access"]));
-        assert_eq!(doc["id_token_signing_alg_values_supported"], serde_json::json!(["ES256"]));
+        assert_eq!(
+            doc["scopes_supported"],
+            serde_json::json!(["openid", "webid", "offline_access"])
+        );
+        assert_eq!(
+            doc["id_token_signing_alg_values_supported"],
+            serde_json::json!(["ES256"])
+        );
         remove_test_key_file(&p);
     }
 
@@ -57,14 +63,32 @@ mod tests {
         let keys = KeySet::load_or_generate(&p).unwrap();
         let space = crate::space::StorageSpace::new("https://pod.toph.so/").unwrap();
         let doc = document(&space, &keys);
-        assert_eq!(doc["authorization_endpoint"], "https://pod.toph.so/.account/authorize");
+        assert_eq!(
+            doc["authorization_endpoint"],
+            "https://pod.toph.so/.account/authorize"
+        );
         assert_eq!(doc["token_endpoint"], "https://pod.toph.so/.account/token");
-        assert_eq!(doc["registration_endpoint"], "https://pod.toph.so/.account/register");
-        assert_eq!(doc["end_session_endpoint"], "https://pod.toph.so/.account/end-session");
+        assert_eq!(
+            doc["registration_endpoint"],
+            "https://pod.toph.so/.account/register"
+        );
+        assert_eq!(
+            doc["end_session_endpoint"],
+            "https://pod.toph.so/.account/end-session"
+        );
         assert_eq!(doc["response_types_supported"], serde_json::json!(["code"]));
-        assert_eq!(doc["grant_types_supported"], serde_json::json!(["authorization_code", "refresh_token"]));
-        assert_eq!(doc["code_challenge_methods_supported"], serde_json::json!(["S256"]));
-        assert_eq!(doc["token_endpoint_auth_methods_supported"], serde_json::json!(["none"]));
+        assert_eq!(
+            doc["grant_types_supported"],
+            serde_json::json!(["authorization_code", "refresh_token"])
+        );
+        assert_eq!(
+            doc["code_challenge_methods_supported"],
+            serde_json::json!(["S256"])
+        );
+        assert_eq!(
+            doc["token_endpoint_auth_methods_supported"],
+            serde_json::json!(["none"])
+        );
         assert_eq!(doc["authorization_response_iss_parameter_supported"], true);
         remove_test_key_file(&p);
     }

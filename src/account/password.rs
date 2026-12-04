@@ -74,7 +74,10 @@ pub async fn set_password(store: &dyn SparqlStore, password: &str) -> Result<(),
 
 /// Whether `password` is the account's password. `false` when the account
 /// holds no password.
-pub async fn verify_password(store: &dyn SparqlStore, password: &str) -> Result<bool, AccountError> {
+pub async fn verify_password(
+    store: &dyn SparqlStore,
+    password: &str,
+) -> Result<bool, AccountError> {
     let Some(phc) = stored_phc(store).await? else {
         return Ok(false);
     };
@@ -117,7 +120,9 @@ async fn stored_phc(store: &dyn SparqlStore) -> Result<Option<String>, AccountEr
     match solutions.first().and_then(|s| s.get("phc")) {
         None => Ok(None),
         Some(oxigraph::model::Term::Literal(l)) => Ok(Some(l.value().to_owned())),
-        Some(other) => Err(AccountError::Malformed(format!("password hash is not a literal: {other}"))),
+        Some(other) => Err(AccountError::Malformed(format!(
+            "password hash is not a literal: {other}"
+        ))),
     }
 }
 
@@ -157,10 +162,16 @@ mod tests {
     fn length_counts_code_points_not_bytes() {
         let short = "ü".repeat(14);
         assert_eq!(short.len(), 28);
-        assert_eq!(check_password(&short), Err(PasswordError::TooShort { min: 15 }));
+        assert_eq!(
+            check_password(&short),
+            Err(PasswordError::TooShort { min: 15 })
+        );
         assert_eq!(check_password(&"ü".repeat(15)), Ok(()));
         assert_eq!(check_password(&"🔑".repeat(128)), Ok(()));
-        assert_eq!(check_password(&"🔑".repeat(129)), Err(PasswordError::TooLong { max: 128 }));
+        assert_eq!(
+            check_password(&"🔑".repeat(129)),
+            Err(PasswordError::TooLong { max: 128 })
+        );
     }
 
     #[test]
@@ -201,36 +212,61 @@ mod tests {
             .query_solutions("SELECT ?g ?s ?p ?o WHERE { GRAPH ?g { ?s ?p ?o } }")
             .await
             .unwrap();
-        assert!(!format!("{dump:?}").contains(password), "the password reached the store");
+        assert!(
+            !format!("{dump:?}").contains(password),
+            "the password reached the store"
+        );
     }
 
     #[tokio::test]
     async fn verify_accepts_the_right_password_and_refuses_a_wrong_one() {
         let store = OxigraphStore::in_memory().unwrap();
         assert!(!has_password(&store).await.unwrap());
-        assert!(!verify_password(&store, "no password is set at all").await.unwrap());
-        set_password(&store, "the quick brown fox jumps").await.unwrap();
+        assert!(!verify_password(&store, "no password is set at all")
+            .await
+            .unwrap());
+        set_password(&store, "the quick brown fox jumps")
+            .await
+            .unwrap();
         assert!(has_password(&store).await.unwrap());
-        assert!(verify_password(&store, "the quick brown fox jumps").await.unwrap());
-        assert!(!verify_password(&store, "the quick brown fox jumped").await.unwrap());
+        assert!(verify_password(&store, "the quick brown fox jumps")
+            .await
+            .unwrap());
+        assert!(!verify_password(&store, "the quick brown fox jumped")
+            .await
+            .unwrap());
     }
 
     // At most one password: setting a second replaces the first.
     #[tokio::test]
     async fn setting_a_password_replaces_the_previous_one() {
         let store = OxigraphStore::in_memory().unwrap();
-        set_password(&store, "the first password here").await.unwrap();
-        set_password(&store, "the second password here").await.unwrap();
+        set_password(&store, "the first password here")
+            .await
+            .unwrap();
+        set_password(&store, "the second password here")
+            .await
+            .unwrap();
         assert_eq!(stored_literals(&store).await.len(), 1);
-        assert!(!verify_password(&store, "the first password here").await.unwrap());
-        assert!(verify_password(&store, "the second password here").await.unwrap());
+        assert!(!verify_password(&store, "the first password here")
+            .await
+            .unwrap());
+        assert!(verify_password(&store, "the second password here")
+            .await
+            .unwrap());
     }
 
     #[tokio::test]
     async fn setting_a_password_that_breaks_the_rule_stores_nothing() {
         let store = OxigraphStore::in_memory().unwrap();
         let err = set_password(&store, "too short").await.unwrap_err();
-        assert!(matches!(err, AccountError::Password(PasswordError::TooShort { min: 15 })), "{err}");
+        assert!(
+            matches!(
+                err,
+                AccountError::Password(PasswordError::TooShort { min: 15 })
+            ),
+            "{err}"
+        );
         assert!(stored_literals(&store).await.is_empty());
     }
 }

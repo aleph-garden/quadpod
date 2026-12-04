@@ -34,7 +34,6 @@ pub trait SparqlStore: Send + Sync {
     async fn query_triples(&self, sparql: &str) -> Result<Vec<Triple>, StoreError>;
     async fn ask(&self, sparql: &str) -> Result<bool, StoreError>;
 
-
     /// The richest [`RdfVersion`] this backend can hold, a capability, not a product
     /// class. The write path refuses a representation above it with `415`.
     ///
@@ -144,7 +143,9 @@ impl SparqlStore for OxigraphStore {
         self.blocking(move |store| {
             let results = evaluate(store, &sparql)?;
             let QueryResults::Graph(triples) = results else {
-                return Err(StoreError::Backend("expected CONSTRUCT/graph results".into()));
+                return Err(StoreError::Backend(
+                    "expected CONSTRUCT/graph results".into(),
+                ));
             };
             triples
                 .map(|t| t.map_err(|e| StoreError::Backend(e.to_string())))
@@ -161,7 +162,6 @@ impl SparqlStore for OxigraphStore {
         })
         .await
     }
-
 
     fn rdf_version(&self) -> RdfVersion {
         // A constant, and an honest one: `Cargo.toml` declares
@@ -180,7 +180,9 @@ impl SparqlStore for OxigraphStore {
         let sparql = sparql.to_owned();
         self.blocking(move |store| {
             let QueryResults::Solutions(solutions) = evaluate(store, &sparql)? else {
-                return Err(StoreError::Backend("expected SELECT/solution results".into()));
+                return Err(StoreError::Backend(
+                    "expected SELECT/solution results".into(),
+                ));
             };
             solutions
                 .map(|s| s.map_err(|e| StoreError::Backend(e.to_string())))
@@ -237,14 +239,20 @@ mod tests {
     #[tokio::test]
     async fn update_then_query_triples_roundtrips() {
         let store = OxigraphStore::in_memory().unwrap();
-        store.update(
-            "INSERT DATA { GRAPH <https://pod.toph.so/foo> { \
+        store
+            .update(
+                "INSERT DATA { GRAPH <https://pod.toph.so/foo> { \
              <https://pod.toph.so/foo#it> <http://schema.org/name> \"Toph\" } }",
-        ).await.unwrap();
+            )
+            .await
+            .unwrap();
 
-        let triples = store.query_triples(
-            "CONSTRUCT { ?s ?p ?o } WHERE { GRAPH <https://pod.toph.so/foo> { ?s ?p ?o } }",
-        ).await.unwrap();
+        let triples = store
+            .query_triples(
+                "CONSTRUCT { ?s ?p ?o } WHERE { GRAPH <https://pod.toph.so/foo> { ?s ?p ?o } }",
+            )
+            .await
+            .unwrap();
 
         assert_eq!(triples.len(), 1);
         assert_eq!(triples[0].predicate.as_str(), "http://schema.org/name");
@@ -253,39 +261,54 @@ mod tests {
     #[tokio::test]
     async fn query_of_absent_graph_is_empty() {
         let store = OxigraphStore::in_memory().unwrap();
-        let triples = store.query_triples(
-            "CONSTRUCT { ?s ?p ?o } WHERE { GRAPH <https://pod.toph.so/missing> { ?s ?p ?o } }",
-        ).await.unwrap();
+        let triples = store
+            .query_triples(
+                "CONSTRUCT { ?s ?p ?o } WHERE { GRAPH <https://pod.toph.so/missing> { ?s ?p ?o } }",
+            )
+            .await
+            .unwrap();
         assert!(triples.is_empty());
     }
 
     #[tokio::test]
     async fn ask_reports_true_and_false() {
         let store = OxigraphStore::in_memory().unwrap();
-        store.update(
-            "INSERT DATA { GRAPH <https://pod.toph.so/foo> { \
+        store
+            .update(
+                "INSERT DATA { GRAPH <https://pod.toph.so/foo> { \
              <https://pod.toph.so/foo#it> <http://schema.org/name> \"Toph\" } }",
-        ).await.unwrap();
+            )
+            .await
+            .unwrap();
 
-        assert!(store.ask(
-            "ASK { GRAPH <https://pod.toph.so/foo> { \
+        assert!(store
+            .ask(
+                "ASK { GRAPH <https://pod.toph.so/foo> { \
              <https://pod.toph.so/foo#it> <http://schema.org/name> \"Toph\" } }",
-        ).await.unwrap());
+            )
+            .await
+            .unwrap());
 
-        assert!(!store.ask(
-            "ASK { GRAPH <https://pod.toph.so/foo> { \
+        assert!(!store
+            .ask(
+                "ASK { GRAPH <https://pod.toph.so/foo> { \
              <https://pod.toph.so/foo#it> <http://schema.org/name> \"Nope\" } }",
-        ).await.unwrap());
+            )
+            .await
+            .unwrap());
     }
 
     #[tokio::test]
     async fn query_solutions_returns_one_row_per_mapping() {
         let store = OxigraphStore::in_memory().unwrap();
-        store.update(
-            "INSERT DATA { GRAPH <https://pod.toph.so/foo> { \
+        store
+            .update(
+                "INSERT DATA { GRAPH <https://pod.toph.so/foo> { \
              <https://pod.toph.so/foo#a> <http://schema.org/name> \"one\" . \
              <https://pod.toph.so/foo#b> <http://schema.org/name> \"two\" } }",
-        ).await.unwrap();
+            )
+            .await
+            .unwrap();
 
         let rows = store.query_solutions(
             "SELECT ?s WHERE { GRAPH <https://pod.toph.so/foo> { ?s <http://schema.org/name> ?n } }",
@@ -307,8 +330,7 @@ mod tests {
     // returns `Ok` passes against a backend that persists nothing.
     #[tokio::test]
     async fn rocksdb_backend_survives_a_reopen() {
-        let dir = std::env::temp_dir()
-            .join(format!("quadpod-store-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("quadpod-store-{}", uuid::Uuid::new_v4()));
         {
             let store = OxigraphStore::open(&dir).expect("open");
             store
@@ -331,10 +353,11 @@ mod tests {
     // apart from every other failure to open by this variant alone.
     #[test]
     fn a_held_directory_reports_locked() {
-        let dir = std::env::temp_dir()
-            .join(format!("quadpod-store-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("quadpod-store-{}", uuid::Uuid::new_v4()));
         let held = OxigraphStore::open(&dir).expect("open");
-        let err = OxigraphStore::open(&dir).err().expect("the second open is refused");
+        let err = OxigraphStore::open(&dir)
+            .err()
+            .expect("the second open is refused");
         assert!(matches!(err, StoreError::Locked(_)), "{err}");
         drop(held);
         std::fs::remove_dir_all(&dir).ok();
@@ -345,7 +368,8 @@ mod tests {
     // as `Store::open` returned it while a second process held the lock.
     #[test]
     fn rocksdbs_lock_messages_count_as_locked_and_nothing_else_does() {
-        let io = |msg: &str| oxigraph::store::StorageError::Io(std::io::Error::other(msg.to_string()));
+        let io =
+            |msg: &str| oxigraph::store::StorageError::Io(std::io::Error::other(msg.to_string()));
         assert!(is_lock_error(&io(
             "IO error: While lock file: /srv/store/LOCK: Resource temporarily unavailable"
         )));
@@ -354,6 +378,8 @@ mod tests {
              acquiring thread 3387477: /srv/store/LOCK: No locks available"
         )));
         assert!(!is_lock_error(&io("IO error: No such file or directory")));
-        assert!(!is_lock_error(&io("IO error: While open a file for random read: /srv/store/x")));
+        assert!(!is_lock_error(&io(
+            "IO error: While open a file for random read: /srv/store/x"
+        )));
     }
 }

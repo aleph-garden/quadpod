@@ -14,17 +14,25 @@ fn t0() -> SystemTime {
 async fn pod() -> (Fixture, Arc<std::sync::Mutex<SystemTime>>) {
     let (at, now) = test_clock(t0());
     let f = fixture().await;
-    crate::account::set_password(f.store.as_ref(), PASSWORD).await.unwrap();
+    crate::account::set_password(f.store.as_ref(), PASSWORD)
+        .await
+        .unwrap();
     let f = f.with_account(
-        AccountState::new(NamedNode::new(OWNER).unwrap(), crate::account::Setup::closed(), "https://pod.toph.so/")
-            .with_clock(now),
+        AccountState::new(
+            NamedNode::new(OWNER).unwrap(),
+            crate::account::Setup::closed(),
+            "https://pod.toph.so/",
+        )
+        .with_clock(now),
     );
     (f, at)
 }
 
 /// A browser holding a session signed in at `at`.
 async fn signed_in_at(f: &Fixture, at: SystemTime) -> Browser {
-    let new = crate::account::create_session(f.store.as_ref(), "TestBrowser/1", at).await.unwrap();
+    let new = crate::account::create_session(f.store.as_ref(), "TestBrowser/1", at)
+        .await
+        .unwrap();
     let mut b = Browser::new(f);
     b.set("qp_session", &new.id);
     b
@@ -37,8 +45,17 @@ async fn the_account_page_shows_its_four_sections() {
     let page = b.get("/.account/").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     assert!(page.body.contains(OWNER), "{}", page.body);
-    for section in ["<h2>Password</h2>", "<h2>Passkeys</h2>", "<h2>Sessions</h2>", "<h2>Apps</h2>"] {
-        assert!(page.body.contains(section), "{section} missing from:\n{}", page.body);
+    for section in [
+        "<h2>Password</h2>",
+        "<h2>Passkeys</h2>",
+        "<h2>Sessions</h2>",
+        "<h2>Apps</h2>",
+    ] {
+        assert!(
+            page.body.contains(section),
+            "{section} missing from:\n{}",
+            page.body
+        );
     }
 }
 
@@ -48,7 +65,11 @@ async fn a_browser_without_a_session_signs_in_and_returns_to_the_account_page() 
     let mut b = Browser::new(&f);
     let page = b.get("/.account/").await;
     assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
-    let login = page.location().strip_prefix("https://pod.toph.so").expect("a page on the pod").to_owned();
+    let login = page
+        .location()
+        .strip_prefix("https://pod.toph.so")
+        .expect("a page on the pod")
+        .to_owned();
     assert_eq!(login, "/.account/login?return=/.account/");
     let page = super::sign_in::sign_in_at(&mut b, &login, PASSWORD).await;
     assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
@@ -68,25 +89,44 @@ const SIGN_IN_AGAIN: &str = "https://pod.toph.so/.account/login?return=/.account
 async fn passkey_only_pod() -> Fixture {
     let (_, now) = test_clock(t0());
     let f = fixture().await;
-    crate::account::add_passkey(f.store.as_ref(), "laptop", &crate::account::test_passkey(1)).await.unwrap();
+    crate::account::add_passkey(f.store.as_ref(), "laptop", &crate::account::test_passkey(1))
+        .await
+        .unwrap();
     f.with_account(
-        AccountState::new(NamedNode::new(OWNER).unwrap(), crate::account::Setup::closed(), "https://pod.toph.so/")
-            .with_clock(now),
+        AccountState::new(
+            NamedNode::new(OWNER).unwrap(),
+            crate::account::Setup::closed(),
+            "https://pod.toph.so/",
+        )
+        .with_clock(now),
     )
 }
 
 async fn change_password(b: &mut Browser, password: &str) -> Page {
     let csrf = b.get("/.account/").await.field("csrf");
-    b.post("/.account/password", &[("csrf", &csrf), ("password", password)]).await
+    b.post(
+        "/.account/password",
+        &[("csrf", &csrf), ("password", password)],
+    )
+    .await
 }
 
 async fn remove_passkey(b: &mut Browser, id: uuid::Uuid) -> Page {
     let csrf = b.get("/.account/").await.field("csrf");
-    b.post("/.account/passkey/remove", &[("csrf", &csrf), ("id", &id.to_string())]).await
+    b.post(
+        "/.account/passkey/remove",
+        &[("csrf", &csrf), ("id", &id.to_string())],
+    )
+    .await
 }
 
 async fn passkey_ids(f: &Fixture) -> Vec<uuid::Uuid> {
-    crate::account::passkeys(f.store.as_ref()).await.unwrap().iter().map(|r| r.id).collect()
+    crate::account::passkeys(f.store.as_ref())
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.id)
+        .collect()
 }
 
 #[tokio::test]
@@ -97,8 +137,14 @@ async fn a_session_signed_in_within_ten_minutes_changes_the_password() {
     let page = change_password(&mut b, "a brand new passphrase here").await;
     assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
     assert_eq!(page.location(), "https://pod.toph.so/.account/");
-    assert!(crate::account::verify_password(f.store.as_ref(), "a brand new passphrase here").await.unwrap());
-    assert!(!crate::account::verify_password(f.store.as_ref(), PASSWORD).await.unwrap());
+    assert!(
+        crate::account::verify_password(f.store.as_ref(), "a brand new passphrase here")
+            .await
+            .unwrap()
+    );
+    assert!(!crate::account::verify_password(f.store.as_ref(), PASSWORD)
+        .await
+        .unwrap());
 }
 
 #[tokio::test]
@@ -109,16 +155,26 @@ async fn a_two_hour_old_session_is_sent_to_sign_in_again_before_a_password_chang
     let page = change_password(&mut b, "a brand new passphrase here").await;
     assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
     assert_eq!(page.location(), SIGN_IN_AGAIN);
-    assert!(crate::account::verify_password(f.store.as_ref(), PASSWORD).await.unwrap(), "the password changed");
+    assert!(
+        crate::account::verify_password(f.store.as_ref(), PASSWORD)
+            .await
+            .unwrap(),
+        "the password changed"
+    );
 
     // The sign-in page shows its form to the old session, and signing in
     // there makes the change go through.
-    let page = super::sign_in::sign_in_at(&mut b, "/.account/login?return=/.account/", PASSWORD).await;
+    let page =
+        super::sign_in::sign_in_at(&mut b, "/.account/login?return=/.account/", PASSWORD).await;
     assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
     assert_eq!(page.location(), "https://pod.toph.so/.account/");
     let page = change_password(&mut b, "a brand new passphrase here").await;
     assert_eq!(page.location(), "https://pod.toph.so/.account/");
-    assert!(crate::account::verify_password(f.store.as_ref(), "a brand new passphrase here").await.unwrap());
+    assert!(
+        crate::account::verify_password(f.store.as_ref(), "a brand new passphrase here")
+            .await
+            .unwrap()
+    );
 }
 
 #[tokio::test]
@@ -126,10 +182,17 @@ async fn a_password_that_breaks_the_rule_is_refused_on_the_account_page() {
     let (f, _) = pod().await;
     let mut b = signed_in_at(&f, t0()).await;
     let page = change_password(&mut b, "fourteen chars").await;
-    assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", page.body);
+    assert_eq!(
+        page.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        page.body
+    );
     assert!(page.body.contains("15"), "{}", page.body);
     assert!(page.body.contains("<h2>Password</h2>"), "{}", page.body);
-    assert!(crate::account::verify_password(f.store.as_ref(), PASSWORD).await.unwrap());
+    assert!(crate::account::verify_password(f.store.as_ref(), PASSWORD)
+        .await
+        .unwrap());
 }
 
 #[tokio::test]
@@ -139,13 +202,20 @@ async fn a_passkey_only_account_gets_a_password() {
     assert!(b.get("/.account/").await.body.contains("Set password"));
     let page = change_password(&mut b, "a brand new passphrase here").await;
     assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
-    assert!(crate::account::verify_password(f.store.as_ref(), "a brand new passphrase here").await.unwrap());
+    assert!(
+        crate::account::verify_password(f.store.as_ref(), "a brand new passphrase here")
+            .await
+            .unwrap()
+    );
 }
 
 #[tokio::test]
 async fn a_fresh_session_removes_a_passkey_and_an_old_one_is_sent_to_sign_in_again() {
     let (f, at) = pod().await;
-    let id = crate::account::add_passkey(f.store.as_ref(), "laptop", &crate::account::test_passkey(1)).await.unwrap();
+    let id =
+        crate::account::add_passkey(f.store.as_ref(), "laptop", &crate::account::test_passkey(1))
+            .await
+            .unwrap();
     let mut b = signed_in_at(&f, t0()).await;
     *at.lock().unwrap() += TWO_HOURS;
     let page = remove_passkey(&mut b, id).await;
@@ -175,13 +245,25 @@ async fn removing_the_only_credential_is_refused_with_a_message() {
 #[tokio::test]
 async fn a_credential_post_without_the_csrf_token_changes_nothing() {
     let (f, _) = pod().await;
-    let id = crate::account::add_passkey(f.store.as_ref(), "laptop", &crate::account::test_passkey(1)).await.unwrap();
+    let id =
+        crate::account::add_passkey(f.store.as_ref(), "laptop", &crate::account::test_passkey(1))
+            .await
+            .unwrap();
     let mut b = signed_in_at(&f, t0()).await;
-    let page = b.post("/.account/password", &[("password", "a brand new passphrase here")]).await;
+    let page = b
+        .post(
+            "/.account/password",
+            &[("password", "a brand new passphrase here")],
+        )
+        .await;
     assert_eq!(page.status, StatusCode::FORBIDDEN);
-    let page = b.post("/.account/passkey/remove", &[("id", &id.to_string())]).await;
+    let page = b
+        .post("/.account/passkey/remove", &[("id", &id.to_string())])
+        .await;
     assert_eq!(page.status, StatusCode::FORBIDDEN);
-    assert!(crate::account::verify_password(f.store.as_ref(), PASSWORD).await.unwrap());
+    assert!(crate::account::verify_password(f.store.as_ref(), PASSWORD)
+        .await
+        .unwrap());
     assert_eq!(passkey_ids(&f).await, [id]);
 }
 
@@ -196,7 +278,12 @@ mod passkeys {
     /// CSRF token and the options page.
     async fn start(b: &mut Browser) -> (String, Page) {
         let csrf = b.get("/.account/").await.field("csrf");
-        let options = b.post("/.account/passkey/options", &[("csrf", &csrf), ("label", "phone")]).await;
+        let options = b
+            .post(
+                "/.account/passkey/options",
+                &[("csrf", &csrf), ("label", "phone")],
+            )
+            .await;
         (csrf, options)
     }
 
@@ -211,19 +298,35 @@ mod passkeys {
     }
 
     async fn finish(b: &mut Browser, csrf: &str, credential: &str) -> Page {
-        b.post("/.account/passkey", &[("csrf", csrf), ("label", "phone"), ("credential", credential)]).await
+        b.post(
+            "/.account/passkey",
+            &[
+                ("csrf", csrf),
+                ("label", "phone"),
+                ("credential", credential),
+            ],
+        )
+        .await
     }
 
     #[tokio::test]
     async fn a_fresh_session_adds_a_passkey_and_existing_ones_are_excluded() {
         let (f, _) = pod().await;
-        crate::account::add_passkey(f.store.as_ref(), "laptop", &crate::account::test_passkey(1)).await.unwrap();
+        crate::account::add_passkey(f.store.as_ref(), "laptop", &crate::account::test_passkey(1))
+            .await
+            .unwrap();
         let mut b = signed_in_at(&f, t0()).await;
         let page = b.get("/.account/").await;
-        assert!(page.body.contains(r#"data-options="passkey/options""#), "{}", page.body);
+        assert!(
+            page.body.contains(r#"data-options="passkey/options""#),
+            "{}",
+            page.body
+        );
         let (csrf, options) = start(&mut b).await;
         let json: serde_json::Value = serde_json::from_str(&options.body).unwrap();
-        let excluded = json["publicKey"]["excludeCredentials"].as_array().expect("excluded credentials");
+        let excluded = json["publicKey"]["excludeCredentials"]
+            .as_array()
+            .expect("excluded credentials");
         let stored = serde_json::to_value(crate::account::test_passkey(1)).unwrap();
         assert_eq!(excluded.len(), 1);
         assert_eq!(excluded[0]["id"], stored["cred"]["cred_id"]);
@@ -231,8 +334,12 @@ mod passkeys {
         let page = finish(&mut b, &csrf, &register(&options)).await;
         assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
         assert_eq!(page.location(), "https://pod.toph.so/.account/");
-        let labels: Vec<String> =
-            crate::account::passkeys(f.store.as_ref()).await.unwrap().into_iter().map(|r| r.label).collect();
+        let labels: Vec<String> = crate::account::passkeys(f.store.as_ref())
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| r.label)
+            .collect();
         assert_eq!(labels, ["laptop", "phone"]);
     }
 
@@ -244,7 +351,10 @@ mod passkeys {
         let (_, options) = start(&mut b).await;
         assert_eq!(options.status, StatusCode::SEE_OTHER, "{}", options.body);
         assert_eq!(options.location(), SIGN_IN_AGAIN);
-        assert!(options.set_cookie("qp_ceremony").is_none(), "a ceremony started");
+        assert!(
+            options.set_cookie("qp_ceremony").is_none(),
+            "a ceremony started"
+        );
     }
 
     #[tokio::test]
@@ -271,7 +381,12 @@ mod passkeys {
         other.set("qp_ceremony", started.cookie("qp_ceremony").unwrap());
         let csrf = other.get("/.account/").await.field("csrf");
         let page = finish(&mut other, &csrf, &credential).await;
-        assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", page.body);
+        assert_eq!(
+            page.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            page.body
+        );
         assert!(passkey_ids(&f).await.is_empty());
     }
 }
@@ -288,22 +403,36 @@ async fn session_hash(f: &Fixture, b: &Browser) -> String {
 
 async fn end_session(b: &mut Browser, hash: &str) -> Page {
     let csrf = b.get("/.account/").await.field("csrf");
-    b.post("/.account/sessions/end", &[("csrf", &csrf), ("session", hash)]).await
+    b.post(
+        "/.account/sessions/end",
+        &[("csrf", &csrf), ("session", hash)],
+    )
+    .await
 }
 
 #[tokio::test]
 async fn the_sessions_section_lists_each_session_and_marks_the_current_one() {
     let (f, _) = pod().await;
-    crate::account::create_session(f.store.as_ref(), "Phone <Browser>", t0()).await.unwrap();
+    crate::account::create_session(f.store.as_ref(), "Phone <Browser>", t0())
+        .await
+        .unwrap();
     let mut b = signed_in_at(&f, t0() + Duration::from_secs(60)).await;
     let page = b.get("/.account/").await;
-    let sessions = &page.body[page.body.find("<h2>Sessions</h2>").unwrap()..page.body.find("<h2>Apps</h2>").unwrap()];
+    let sessions = &page.body
+        [page.body.find("<h2>Sessions</h2>").unwrap()..page.body.find("<h2>Apps</h2>").unwrap()];
     assert!(sessions.contains("TestBrowser/1, signed in 2027-01-15T08:01:00Z, last used 2027-01-15T08:01:00Z (this session)"), "{sessions}");
     assert!(sessions.contains("Phone &lt;Browser&gt;, signed in 2027-01-15T08:00:00Z, last used 2027-01-15T08:00:00Z\n"), "{sessions}");
     assert_eq!(sessions.matches("(this session)").count(), 1, "{sessions}");
-    assert_eq!(sessions.matches(r#"action="sessions/end""#).count(), 2, "{sessions}");
+    assert_eq!(
+        sessions.matches(r#"action="sessions/end""#).count(),
+        2,
+        "{sessions}"
+    );
     assert!(sessions.contains(&session_hash(&f, &b).await), "{sessions}");
-    assert!(!page.body.contains(b.cookie("qp_session").unwrap()), "the page shows the session ID");
+    assert!(
+        !page.body.contains(b.cookie("qp_session").unwrap()),
+        "the page shows the session ID"
+    );
 }
 
 #[tokio::test]
@@ -335,7 +464,11 @@ async fn ending_the_current_session_signs_out() {
     assert!(b.cookie("qp_session").is_none());
     let mut old = Browser::new(&f);
     old.set("qp_session", &id);
-    assert_eq!(old.get("/.account/").await.status, StatusCode::SEE_OTHER, "the session record remains");
+    assert_eq!(
+        old.get("/.account/").await.status,
+        StatusCode::SEE_OTHER,
+        "the session record remains"
+    );
 }
 
 /// A form on another origin that ends a session carries the session
@@ -346,7 +479,9 @@ async fn ending_a_session_without_the_csrf_token_keeps_it() {
     let mut b = signed_in_at(&f, t0()).await;
     let phone = signed_in_at(&f, t0()).await;
     let hash = session_hash(&f, &phone).await;
-    let page = b.post("/.account/sessions/end", &[("session", &hash)]).await;
+    let page = b
+        .post("/.account/sessions/end", &[("session", &hash)])
+        .await;
     assert_eq!(page.status, StatusCode::FORBIDDEN);
     assert_eq!(session_hash(&f, &phone).await, hash);
 }
@@ -364,27 +499,52 @@ async fn the_apps_section_lists_each_approved_app_with_its_approval_time() {
     let (f, _) = pod().await;
     let mut b = signed_in_at(&f, t0()).await;
     assert!(apps_section(&mut b).await.contains("No app is approved."));
-    crate::account::approve(f.store.as_ref(), APP, t0()).await.unwrap();
-    crate::account::approve(f.store.as_ref(), "https://other.example/app?a=1&b=2", t0()).await.unwrap();
+    crate::account::approve(f.store.as_ref(), APP, t0())
+        .await
+        .unwrap();
+    crate::account::approve(f.store.as_ref(), "https://other.example/app?a=1&b=2", t0())
+        .await
+        .unwrap();
     let apps = apps_section(&mut b).await;
-    assert!(apps.contains("https://app.example/id, approved 2027-01-15T08:00:00Z"), "{apps}");
-    assert!(apps.contains("https://other.example/app?a=1&amp;b=2, approved 2027-01-15T08:00:00Z"), "{apps}");
+    assert!(
+        apps.contains("https://app.example/id, approved 2027-01-15T08:00:00Z"),
+        "{apps}"
+    );
+    assert!(
+        apps.contains("https://other.example/app?a=1&amp;b=2, approved 2027-01-15T08:00:00Z"),
+        "{apps}"
+    );
     assert_eq!(apps.matches(r#"action="apps/revoke""#).count(), 2, "{apps}");
 }
 
 #[tokio::test]
 async fn a_revoked_app_reports_not_approved_and_needs_no_fresh_sign_in() {
     let (f, at) = pod().await;
-    crate::account::approve(f.store.as_ref(), APP, t0()).await.unwrap();
-    crate::account::approve(f.store.as_ref(), "https://app.example/other-id", t0()).await.unwrap();
+    crate::account::approve(f.store.as_ref(), APP, t0())
+        .await
+        .unwrap();
+    crate::account::approve(f.store.as_ref(), "https://app.example/other-id", t0())
+        .await
+        .unwrap();
     let mut b = signed_in_at(&f, t0()).await;
     *at.lock().unwrap() += TWO_HOURS;
     let csrf = b.get("/.account/").await.field("csrf");
-    let page = b.post("/.account/apps/revoke", &[("csrf", &csrf), ("client_id", APP)]).await;
+    let page = b
+        .post(
+            "/.account/apps/revoke",
+            &[("csrf", &csrf), ("client_id", APP)],
+        )
+        .await;
     assert_eq!(page.status, StatusCode::SEE_OTHER, "{}", page.body);
     assert_eq!(page.location(), "https://pod.toph.so/.account/");
-    assert!(!crate::account::is_approved(f.store.as_ref(), APP).await.unwrap());
-    assert!(crate::account::is_approved(f.store.as_ref(), "https://app.example/other-id").await.unwrap());
+    assert!(!crate::account::is_approved(f.store.as_ref(), APP)
+        .await
+        .unwrap());
+    assert!(
+        crate::account::is_approved(f.store.as_ref(), "https://app.example/other-id")
+            .await
+            .unwrap()
+    );
     let apps = apps_section(&mut b).await;
     assert!(!apps.contains("https://app.example/id,"), "{apps}");
 }
@@ -392,9 +552,13 @@ async fn a_revoked_app_reports_not_approved_and_needs_no_fresh_sign_in() {
 #[tokio::test]
 async fn revoking_without_the_csrf_token_keeps_the_approval() {
     let (f, _) = pod().await;
-    crate::account::approve(f.store.as_ref(), APP, t0()).await.unwrap();
+    crate::account::approve(f.store.as_ref(), APP, t0())
+        .await
+        .unwrap();
     let mut b = signed_in_at(&f, t0()).await;
     let page = b.post("/.account/apps/revoke", &[("client_id", APP)]).await;
     assert_eq!(page.status, StatusCode::FORBIDDEN);
-    assert!(crate::account::is_approved(f.store.as_ref(), APP).await.unwrap());
+    assert!(crate::account::is_approved(f.store.as_ref(), APP)
+        .await
+        .unwrap());
 }

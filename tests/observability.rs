@@ -50,7 +50,10 @@ struct FailingStore {
 
 impl FailingStore {
     fn new(inner: OxigraphStore) -> Self {
-        Self { inner, armed: AtomicBool::new(false) }
+        Self {
+            inner,
+            armed: AtomicBool::new(false),
+        }
     }
 
     fn arm(&self) {
@@ -105,7 +108,10 @@ struct CapturedLogs(Arc<Mutex<Vec<u8>>>);
 
 impl std::io::Write for CapturedLogs {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().expect("nothing panics holding this lock").extend_from_slice(buf);
+        self.0
+            .lock()
+            .expect("nothing panics holding this lock")
+            .extend_from_slice(buf);
         Ok(buf.len())
     }
 
@@ -124,7 +130,11 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for CapturedLogs {
 
 impl CapturedLogs {
     fn text(&self) -> String {
-        let bytes = self.0.lock().expect("nothing panics holding this lock").clone();
+        let bytes = self
+            .0
+            .lock()
+            .expect("nothing panics holding this lock")
+            .clone();
         String::from_utf8(bytes).expect("the formatter writes utf-8")
     }
 }
@@ -136,14 +146,19 @@ async fn app() -> (axum::Router, Arc<FailingStore>) {
     let failing = Arc::new(FailingStore::new(OxigraphStore::in_memory().unwrap()));
     let store: Arc<dyn SparqlStore> = failing.clone();
     let space = StorageSpace::new("https://pod.toph.so/").unwrap();
-    container::provision_root(store.as_ref(), &space.root()).await.unwrap();
+    container::provision_root(store.as_ref(), &space.root())
+        .await
+        .unwrap();
 
     let app = router(AppState {
         store,
         events: Arc::new(quadpod::notify::Bus::new()),
         blobs: Arc::new(quadpod::blob::ObjectStoreBlobs::in_memory()),
         space,
-        resolver: Arc::new(StaticJwksResolver::new("https://idp.example/", Jwks { keys: vec![] })),
+        resolver: Arc::new(StaticJwksResolver::new(
+            "https://idp.example/",
+            Jwks { keys: vec![] },
+        )),
         webid_verifier: Arc::new(StaticWebIdIssuers::new()),
         auth_config: Arc::new(AuthConfig::default()),
         replay: Arc::new(InMemoryJtiReplayStore::new()),
@@ -164,30 +179,51 @@ async fn a_failed_request_leaves_its_cause_in_the_log_and_not_in_the_response() 
     // Installed before the app is built, so every callsite the request touches
     // is registered while this subscriber is the one being asked about it.
     tracing::subscriber::set_global_default(
-        tracing_subscriber::fmt().with_writer(logs.clone()).with_ansi(false).finish(),
+        tracing_subscriber::fmt()
+            .with_writer(logs.clone())
+            .with_ansi(false)
+            .finish(),
     )
     .expect("this binary installs one subscriber");
 
     let (app, store) = app().await;
     store.arm();
     let res = app
-        .oneshot(Request::builder().method("GET").uri("/").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
 
     assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
-    let body = http_body_util::BodyExt::collect(res.into_body()).await.unwrap().to_bytes();
+    let body = http_body_util::BodyExt::collect(res.into_body())
+        .await
+        .unwrap()
+        .to_bytes();
     let body = String::from_utf8(body.to_vec()).unwrap();
     // The literal, not the crate's constant: what a client sees is the
     // contract, and it is spelled out here so a change to it has to be made
     // twice, deliberately.
-    assert_eq!(body, "internal server error", "the client is told nothing about the store");
+    assert_eq!(
+        body, "internal server error",
+        "the client is told nothing about the store"
+    );
 
     let logged = logs.text();
-    assert!(logged.contains(BACKEND_MESSAGE), "the operator is told everything: {logged}");
+    assert!(
+        logged.contains(BACKEND_MESSAGE),
+        "the operator is told everything: {logged}"
+    );
     assert!(
         logged.contains("method=GET") && logged.contains("path=/"),
         "and which request it was: {logged}"
     );
-    assert!(logged.contains("status=500"), "the access log records the answer too: {logged}");
+    assert!(
+        logged.contains("status=500"),
+        "the access log records the answer too: {logged}"
+    );
 }

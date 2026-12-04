@@ -5,18 +5,37 @@
 //! a subject, `aux::` for an auxiliary) rather than in a predicate each
 //! handler has to remember to evaluate.
 
-use std::sync::Arc;
-use axum::{Router, routing::get, extract::{State, Path, RawQuery}, body::Bytes, Extension,
-    http::{StatusCode, HeaderMap, HeaderValue, header, header::{IF_MATCH, IF_NONE_MATCH}}, response::{IntoResponse, Response}};
-use oxigraph::model::{NamedNode, Quad, Triple};
-use crate::{aux::{self, AuxError, AUX_SUBJECT_MISSING_MESSAGE}, container,
+use crate::{
+    auth::{auth_layer, Agent, AuthConfig, JtiReplayStore, JwksResolver, WebIdIssuerVerifier},
+    aux::{self, AuxError, AUX_SUBJECT_MISSING_MESSAGE},
+    container,
     dataset::{triples_of, Dataset, Skolemized},
-    resource::{put_rdf, get_rdf, delete_rdf, patch_dataset, put_dataset, put_blob, get_dataset, stored_media_type, kind_of, Kind, PatchResult, ResourceError},
-    rdf::{Format, MediaType, RdfVersion, Shape, negotiate, accept_allows},
-    auth::{Agent, AuthConfig, JtiReplayStore, JwksResolver, WebIdIssuerVerifier, auth_layer},
+    rdf::{accept_allows, negotiate, Format, MediaType, RdfVersion, Shape},
+    resource::{
+        delete_rdf, get_dataset, get_rdf, kind_of, patch_dataset, put_blob, put_dataset, put_rdf,
+        stored_media_type, Kind, PatchResult, ResourceError,
+    },
     space::{AuxKind, AuxUrl, ContainerUrl, GraphName, SpaceError, StorageSpace, Target},
     store::SparqlStore,
-    wac::{guard::{Denial, Guard, Materialized}, pdp, AccessModes, Decision, Mode}};
+    wac::{
+        guard::{Denial, Guard, Materialized},
+        pdp, AccessModes, Decision, Mode,
+    },
+};
+use axum::{
+    body::Bytes,
+    extract::{Path, RawQuery, State},
+    http::{
+        header,
+        header::{IF_MATCH, IF_NONE_MATCH},
+        HeaderMap, HeaderValue, StatusCode,
+    },
+    response::{IntoResponse, Response},
+    routing::get,
+    Extension, Router,
+};
+use oxigraph::model::{NamedNode, Quad, Triple};
+use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -53,7 +72,15 @@ pub fn router(state: AppState) -> Router {
     // sees every response this pod emits, including the ones no handler ever
     // ran for.
     Router::new()
-        .route("/", get(handle_get_root).put(handle_put_root).post(handle_post_root).delete(handle_delete_root).patch(handle_patch_root).options(handle_options_root))
+        .route(
+            "/",
+            get(handle_get_root)
+                .put(handle_put_root)
+                .post(handle_post_root)
+                .delete(handle_delete_root)
+                .patch(handle_patch_root)
+                .options(handle_options_root),
+        )
         // `/.well-known/` is origin infrastructure (RFC 8615), the second
         // reserved segment next to `.aux`: only GET is routed, so every
         // write answers 405 whether or not the OP is on, a WAC-authorized
@@ -68,9 +95,20 @@ pub fn router(state: AppState) -> Router {
         // change account records, which belong to no resource, so they emit
         // no notification.
         .merge(account::routes(state.op_keys.is_some()))
-        .route("/{*path}", get(handle_get).put(handle_put).post(handle_post).delete(handle_delete).patch(handle_patch).options(handle_options))
+        .route(
+            "/{*path}",
+            get(handle_get)
+                .put(handle_put)
+                .post(handle_post)
+                .delete(handle_delete)
+                .patch(handle_patch)
+                .options(handle_options),
+        )
         .layer(axum::extract::DefaultBodyLimit::max(max_body_bytes))
-        .layer(axum::middleware::from_fn_with_state(state.clone(), auth_layer))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            auth_layer,
+        ))
         .layer(axum::middleware::from_fn(cors_layer))
         .layer(
             tower_http::trace::TraceLayer::new_for_http()
@@ -122,10 +160,7 @@ pub fn router(state: AppState) -> Router {
 /// `draft-inadarei-api-health-check` (a `status` member, the
 /// `application/health+json` media type) so the name is at least the one an
 /// operator would guess.
-async fn handle_well_known(
-    State(state): State<AppState>,
-    rest: Option<Path<String>>,
-) -> Response {
+async fn handle_well_known(State(state): State<AppState>, rest: Option<Path<String>>) -> Response {
     // Unwrapped one layer first: `Option<Path<String>>::as_deref` stops at
     // `&String`, which no `&str` pattern below would match.
     let name = rest.map(|Path(name)| name);
@@ -257,7 +292,13 @@ fn aux_links(target: &Target) -> Option<String> {
     Some(
         AuxKind::ALL
             .iter()
-            .map(|k| format!("<{}>; rel=\"{}\"", subject.aux(*k).graph_iri(), k.link_rel()))
+            .map(|k| {
+                format!(
+                    "<{}>; rel=\"{}\"",
+                    subject.aux(*k).graph_iri(),
+                    k.link_rel()
+                )
+            })
             .collect::<Vec<_>>()
             .join(", "),
     )
@@ -288,7 +329,9 @@ fn with_aux_links(mut res: Response, target: &Target) -> Response {
 /// answers from the request URL alone and needs no representation to describe.
 fn allowed_methods(target: &Target) -> &'static str {
     match target {
-        Target::Container(c) if c.as_resource().parent().is_none() => "GET, HEAD, POST, PUT, PATCH, OPTIONS",
+        Target::Container(c) if c.as_resource().parent().is_none() => {
+            "GET, HEAD, POST, PUT, PATCH, OPTIONS"
+        }
         Target::Container(_) => "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS",
         Target::Resource(_) | Target::Aux(_) => "GET, HEAD, PUT, PATCH, DELETE, OPTIONS",
     }
@@ -382,14 +425,19 @@ fn type_links(target: &Target) -> &'static [&'static str] {
 fn with_allow(mut res: Response, target: &Target, version: RdfVersion) -> Response {
     res.headers_mut().insert(
         header::ALLOW,
-        allowed_methods(target).parse().expect("method list is header-safe"),
+        allowed_methods(target)
+            .parse()
+            .expect("method list is header-safe"),
     );
-    res.headers_mut().insert("accept-patch", HeaderValue::from_static(ACCEPT_PATCH));
+    res.headers_mut()
+        .insert("accept-patch", HeaderValue::from_static(ACCEPT_PATCH));
     for (name, method) in [("accept-put", Write::Put), ("accept-post", Write::Post)] {
         if let Some(value) = accept_write(target, method, version) {
             res.headers_mut().insert(
                 name,
-                value.parse().expect("media types and version labels are header-safe"),
+                value
+                    .parse()
+                    .expect("media types and version labels are header-safe"),
             );
         }
     }
@@ -408,7 +456,9 @@ fn with_allow(mut res: Response, target: &Target, version: RdfVersion) -> Respon
         // pod has ever carried two links before this one.
         res.headers_mut().append(
             header::LINK,
-            format!("<{iri}>; rel=\"type\"").parse().expect("ldp type link is header-safe"),
+            format!("<{iri}>; rel=\"type\"")
+                .parse()
+                .expect("ldp type link is header-safe"),
         );
     }
     res
@@ -427,15 +477,23 @@ fn with_allow(mut res: Response, target: &Target, version: RdfVersion) -> Respon
 /// an answer missing `append` fails it.
 fn wac_allow_value(decision: &Decision) -> String {
     fn group(m: AccessModes) -> String {
-        [(Mode::Read, "read"), (Mode::Write, "write"),
-         (Mode::Append, "append"), (Mode::Control, "control")]
-            .iter()
-            .filter(|(mode, _)| m.allows(*mode))
-            .map(|(_, name)| *name)
-            .collect::<Vec<_>>()
-            .join(" ")
+        [
+            (Mode::Read, "read"),
+            (Mode::Write, "write"),
+            (Mode::Append, "append"),
+            (Mode::Control, "control"),
+        ]
+        .iter()
+        .filter(|(mode, _)| m.allows(*mode))
+        .map(|(_, name)| *name)
+        .collect::<Vec<_>>()
+        .join(" ")
     }
-    format!("user=\"{}\",public=\"{}\"", group(decision.user), group(decision.public))
+    format!(
+        "user=\"{}\",public=\"{}\"",
+        group(decision.user),
+        group(decision.public)
+    )
 }
 
 /// The headers every successful read carries: the auxiliary advertisements,
@@ -444,12 +502,17 @@ fn wac_allow_value(decision: &Decision) -> String {
 /// One helper rather than three nested calls at four sites, so a read path
 /// added later cannot pick up two of the three and still look right.
 fn with_read_headers(
-    res: Response, target: &Target, decision: &Decision, version: RdfVersion,
+    res: Response,
+    target: &Target,
+    decision: &Decision,
+    version: RdfVersion,
 ) -> Response {
     let mut res = with_allow(with_aux_links(res, target), target, version);
     res.headers_mut().insert(
         "wac-allow",
-        wac_allow_value(decision).parse().expect("mode names are header-safe"),
+        wac_allow_value(decision)
+            .parse()
+            .expect("mode names are header-safe"),
     );
     res
 }
@@ -472,7 +535,11 @@ fn acl_grants_nothing_message(
     is_container: bool,
     is_root: bool,
 ) -> String {
-    let scope = if is_container { " and everything below it" } else { "" };
+    let scope = if is_container {
+        " and everything below it"
+    } else {
+        ""
+    };
     let mut m = format!(
         "The ACL at {acl_iri} grants no access to anyone, so every request for \
          {subject_iri}{scope} is now denied, including the Control needed to \
@@ -568,7 +635,10 @@ fn created(target: &Target) -> Response {
     let mut headers = HeaderMap::new();
     headers.insert(
         header::LOCATION,
-        target.graph_iri().parse().expect("graph iri is header-safe"),
+        target
+            .graph_iri()
+            .parse()
+            .expect("graph iri is header-safe"),
     );
     with_aux_links((StatusCode::CREATED, headers).into_response(), target)
 }
@@ -629,10 +699,11 @@ const SLASH_PAIR_MESSAGE: &str =
 impl IntoResponse for Denial {
     fn into_response(self) -> Response {
         match self {
-            Denial::Unauthenticated => {
-                (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, DPOP_CHALLENGE)])
-                    .into_response()
-            }
+            Denial::Unauthenticated => (
+                StatusCode::UNAUTHORIZED,
+                [(header::WWW_AUTHENTICATE, DPOP_CHALLENGE)],
+            )
+                .into_response(),
             Denial::Forbidden => StatusCode::FORBIDDEN.into_response(),
             Denial::AuxSubjectMissing => {
                 (StatusCode::NOT_FOUND, AUX_SUBJECT_MISSING_MESSAGE).into_response()
@@ -654,7 +725,10 @@ fn put_error(e: &ResourceError) -> Response {
 }
 
 fn header_str(headers: &HeaderMap, name: header::HeaderName) -> &str {
-    headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or("")
+    headers
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
 }
 
 /// Every `ETag` `target` currently answers with, one per representation, what
@@ -677,8 +751,11 @@ fn header_str(headers: &HeaderMap, name: header::HeaderName) -> &str {
 /// A binary resource has a single representation and therefore a single tag,
 /// computed by [`blob_etag`] rather than drawn from this list.
 const SERVABLE: [&str; 5] = [
-    "text/turtle", "application/n-triples", "application/ld+json",
-    "application/trig", "application/n-quads",
+    "text/turtle",
+    "application/n-triples",
+    "application/ld+json",
+    "application/trig",
+    "application/n-quads",
 ];
 
 async fn current_tags(
@@ -724,7 +801,8 @@ fn etag_candidates(stored: &Skolemized) -> Vec<String> {
     } else {
         vec![RdfVersion::Rdf11, held]
     };
-    SERVABLE.iter()
+    SERVABLE
+        .iter()
         .filter_map(|ct| Format::from_content_type(ct))
         .flat_map(|f| versions.iter().map(move |v| stored.etag(f, *v)))
         .collect()
@@ -735,15 +813,26 @@ fn etag_candidates(stored: &Skolemized) -> Vec<String> {
 /// into the same [`Skolemized`] type a resource's dataset is held as, so the
 /// two paths share one `etag`/`deskolemize` implementation.
 pub(crate) fn ground_dataset(triples: Vec<Triple>) -> Skolemized {
-    let quads: Vec<Quad> = triples.into_iter()
-        .map(|t| Quad::new(t.subject, t.predicate, t.object, oxigraph::model::GraphName::DefaultGraph))
+    let quads: Vec<Quad> = triples
+        .into_iter()
+        .map(|t| {
+            Quad::new(
+                t.subject,
+                t.predicate,
+                t.object,
+                oxigraph::model::GraphName::DefaultGraph,
+            )
+        })
         .collect();
     Skolemized::from_store(quads).expect("store content is ground by construction")
 }
 
 async fn handle_put(
-    State(st): State<AppState>, Path(path): Path<String>, Extension(agent): Extension<Agent>,
-    headers: HeaderMap, body: Bytes,
+    State(st): State<AppState>,
+    Path(path): Path<String>,
+    Extension(agent): Extension<Agent>,
+    headers: HeaderMap,
+    body: Bytes,
 ) -> Response {
     match classify(&st.space, &format!("/{path}")) {
         Ok(target) => put_impl(st, agent, target, headers, body).await,
@@ -752,7 +841,10 @@ async fn handle_put(
 }
 
 async fn handle_put_root(
-    State(st): State<AppState>, Extension(agent): Extension<Agent>, headers: HeaderMap, body: Bytes,
+    State(st): State<AppState>,
+    Extension(agent): Extension<Agent>,
+    headers: HeaderMap,
+    body: Bytes,
 ) -> Response {
     match classify(&st.space, "/") {
         Ok(target) => put_impl(st, agent, target, headers, body).await,
@@ -890,7 +982,11 @@ async fn patch_impl(
             Err(e @ AuxError::TooLarge(_)) => internal_error(&e),
             Err(AuxError::Resource(e)) => put_error(&e),
         };
-        (res, crate::notify::Existence::Existed, Materialized::default())
+        (
+            res,
+            crate::notify::Existence::Existed,
+            Materialized::default(),
+        )
     } else {
         let r = match &target {
             Target::Resource(r) => r,
@@ -962,20 +1058,38 @@ async fn create_by_patch(
 ) -> (Response, Materialized) {
     let store = st.store.as_ref();
     let Some(triples) = patch.ground_insertions() else {
-        return (patch_response(PatchResult::NoMapping, patch), Materialized::default());
+        return (
+            patch_response(PatchResult::NoMapping, patch),
+            Materialized::default(),
+        );
     };
     if !patch.deletions().is_empty() {
-        return (patch_response(PatchResult::DeletionMissing, patch), Materialized::default());
+        return (
+            patch_response(PatchResult::DeletionMissing, patch),
+            Materialized::default(),
+        );
     }
     let materialized = match guard.materialize().await {
         Ok(m) => m,
-        Err(d) => return (with_aux_links(d.into_response(), target), Materialized::default()),
+        Err(d) => {
+            return (
+                with_aux_links(d.into_response(), target),
+                Materialized::default(),
+            )
+        }
     };
     let written = match target {
         Target::Resource(r) => {
             let turtle =
                 Format::from_content_type("text/turtle").expect("text/turtle is an RDF format");
-            put_dataset(store, st.blobs.as_ref(), r, &ground_dataset(triples), turtle).await
+            put_dataset(
+                store,
+                st.blobs.as_ref(),
+                r,
+                &ground_dataset(triples),
+                turtle,
+            )
+            .await
         }
         // A container's graph carries the server's own type triples, so it is
         // written the way `put_impl` writes one rather than through
@@ -1003,12 +1117,14 @@ fn patch_response(result: PatchResult, patch: &crate::patch::Patch) -> Response 
         PatchResult::NoMapping => {
             patch_conflict("nothing matches the conditions", patch.conditions())
         }
-        PatchResult::SeveralMappings => {
-            patch_conflict("more than one mapping satisfies the conditions", patch.conditions())
-        }
-        PatchResult::DeletionMissing => {
-            patch_conflict("a triple this patch deletes is not there", patch.deletions())
-        }
+        PatchResult::SeveralMappings => patch_conflict(
+            "more than one mapping satisfies the conditions",
+            patch.conditions(),
+        ),
+        PatchResult::DeletionMissing => patch_conflict(
+            "a triple this patch deletes is not there",
+            patch.deletions(),
+        ),
     }
 }
 
@@ -1051,7 +1167,10 @@ impl ContainmentConflict {
 /// the container itself: positions that check never looks at. A pattern whose
 /// predicate is not an IRI has no triple form at all and can still bind to
 /// `ldp:contains`, so it is refused without asking.
-fn patch_sets_containment(patch: &crate::patch::Patch, c: &ContainerUrl) -> Option<ContainmentConflict> {
+fn patch_sets_containment(
+    patch: &crate::patch::Patch,
+    c: &ContainerUrl,
+) -> Option<ContainmentConflict> {
     let iri = NamedNode::new(c.graph_iri()).expect("a container's IRI is valid");
     let mut written = Vec::new();
     for p in patch.insertions().iter().chain(patch.deletions()) {
@@ -1070,7 +1189,11 @@ fn patch_sets_containment(patch: &crate::patch::Patch, c: &ContainerUrl) -> Opti
 /// pattern cannot be one: `Patch::parse` refuses any document that names the
 /// reserved namespace.
 fn patch_conflict(reason: &str, patterns: &[crate::patch::Pattern]) -> Response {
-    (StatusCode::CONFLICT, format!("{reason}: {}", show_patterns(patterns))).into_response()
+    (
+        StatusCode::CONFLICT,
+        format!("{reason}: {}", show_patterns(patterns)),
+    )
+        .into_response()
 }
 
 /// Triple patterns as message text, never as SPARQL, which
@@ -1082,7 +1205,9 @@ fn show_patterns(patterns: &[crate::patch::Pattern]) -> String {
         .map(|p| {
             format!(
                 "{} {} {} .",
-                show_term(&p.subject), show_term(&p.predicate), show_term(&p.object)
+                show_term(&p.subject),
+                show_term(&p.predicate),
+                show_term(&p.object)
             )
         })
         .collect::<Vec<_>>()
@@ -1098,8 +1223,11 @@ fn show_term(t: &crate::patch::PatternTerm) -> String {
 }
 
 async fn handle_patch(
-    State(st): State<AppState>, Path(path): Path<String>, Extension(agent): Extension<Agent>,
-    headers: HeaderMap, body: Bytes,
+    State(st): State<AppState>,
+    Path(path): Path<String>,
+    Extension(agent): Extension<Agent>,
+    headers: HeaderMap,
+    body: Bytes,
 ) -> Response {
     match classify(&st.space, &format!("/{path}")) {
         Ok(target) => patch_impl(st, agent, target, headers, body).await,
@@ -1108,7 +1236,10 @@ async fn handle_patch(
 }
 
 async fn handle_patch_root(
-    State(st): State<AppState>, Extension(agent): Extension<Agent>, headers: HeaderMap, body: Bytes,
+    State(st): State<AppState>,
+    Extension(agent): Extension<Agent>,
+    headers: HeaderMap,
+    body: Bytes,
 ) -> Response {
     match classify(&st.space, "/") {
         Ok(target) => patch_impl(st, agent, target, headers, body).await,
@@ -1146,7 +1277,9 @@ fn classify_body(
     let ct = header_str(headers, header::CONTENT_TYPE).trim();
     if ct.is_empty() {
         if !body.is_empty() {
-            return Err(Box::new((StatusCode::BAD_REQUEST, "Content-Type is required").into_response()));
+            return Err(Box::new(
+                (StatusCode::BAD_REQUEST, "Content-Type is required").into_response(),
+            ));
         }
         return Err(Box::new(StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response()));
     }
@@ -1160,17 +1293,22 @@ fn classify_body(
             return Err(Box::new(StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response()));
         };
         if declared > store_version {
-            return Err(Box::new((
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                format!(
-                    "this pod's store holds RDF {} at most",
-                    store_version.label()
-                ),
-            ).into_response()));
+            return Err(Box::new(
+                (
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    format!(
+                        "this pod's store holds RDF {} at most",
+                        store_version.label()
+                    ),
+                )
+                    .into_response(),
+            ));
         }
         return match fmt.parse(body, target.graph_iri(), declared) {
             Ok(d) => Ok(Repr::Rdf(d, fmt, declared)),
-            Err(e) => Err(Box::new((StatusCode::BAD_REQUEST, e.to_string()).into_response())),
+            Err(e) => Err(Box::new(
+                (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+            )),
         };
     }
     let Some(mt) = MediaType::parse(ct) else {
@@ -1180,10 +1318,13 @@ fn classify_body(
         // §8.5: an auxiliary is a policy document the PDP has to read, and a
         // container's representation carries server-managed containment.
         Target::Aux(_) => Err(Box::new(StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response())),
-        Target::Container(_) => Err(Box::new((
-            StatusCode::BAD_REQUEST,
-            "a container's representation must be RDF",
-        ).into_response())),
+        Target::Container(_) => Err(Box::new(
+            (
+                StatusCode::BAD_REQUEST,
+                "a container's representation must be RDF",
+            )
+                .into_response(),
+        )),
         Target::Resource(_) => Ok(Repr::Blob(body.clone(), mt)),
     }
 }
@@ -1205,7 +1346,10 @@ async fn check_conditionals(
     if let Some(im) = headers.get(IF_MATCH).and_then(|v| v.to_str().ok()) {
         // RFC 9110 §13.1.1: `If-Match` matches *any* current representation,
         // not the one the server would have picked.
-        if !current_tags.as_ref().is_some_and(|ts| ts.iter().any(|t| t == im)) {
+        if !current_tags
+            .as_ref()
+            .is_some_and(|ts| ts.iter().any(|t| t == im))
+        {
             return Err(StatusCode::PRECONDITION_FAILED.into_response());
         }
     }
@@ -1256,13 +1400,18 @@ async fn enforce_shape(
         // §3.1: the shape is the document that explains the refusal, so the
         // refusal names it.
         if let Ok(v) = HeaderValue::from_str(&format!(
-            "<{}>; rel=\"http://www.w3.org/ns/ldp#constrainedBy\"", shapes.iri
+            "<{}>; rel=\"http://www.w3.org/ns/ldp#constrainedBy\"",
+            shapes.iri
         )) {
             res.headers_mut().append(header::LINK, v);
         }
         return Err(res);
     }
-    Ok(if report.is_empty() { None } else { Some(report) })
+    Ok(if report.is_empty() {
+        None
+    } else {
+        Some(report)
+    })
 }
 
 /// Whether `target`'s parent container binds a shape, and if it does, the
@@ -1358,7 +1507,13 @@ fn report_link(target: &Target, mut res: Response) -> Response {
 /// fixes exactly one emit call per handler: the two facts the emit needs are
 /// carried out of [`put_write`] as values instead of the emit being repeated
 /// wherever control leaves.
-async fn put_impl(st: AppState, agent: Agent, target: Target, headers: HeaderMap, body: Bytes) -> Response {
+async fn put_impl(
+    st: AppState,
+    agent: Agent,
+    target: Target,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
     let (res, existence, materialized) = put_write(&st, agent, &target, headers, body).await;
     crate::notify::emit_put(&st, &target, existence, &materialized, res.status()).await;
     res
@@ -1370,16 +1525,30 @@ async fn put_impl(st: AppState, agent: Agent, target: Target, headers: HeaderMap
 /// A failing exit's `existence` and `materialized` are never read: `emit_put`
 /// gates emission on `status` alone, before it looks at either value.
 async fn put_write(
-    st: &AppState, agent: Agent, target: &Target, headers: HeaderMap, body: Bytes,
+    st: &AppState,
+    agent: Agent,
+    target: &Target,
+    headers: HeaderMap,
+    body: Bytes,
 ) -> (Response, crate::notify::Existence, Materialized) {
     let store = st.store.as_ref();
     let absent = crate::notify::Existence::Absent;
     let guard = match Guard::probe(store, agent, target.clone()).await {
         Ok(g) => g,
-        Err(d) => return (with_aux_links(d.into_response(), target), absent, Materialized::default()),
+        Err(d) => {
+            return (
+                with_aux_links(d.into_response(), target),
+                absent,
+                Materialized::default(),
+            )
+        }
     };
     if let Err(d) = guard.authorize(Mode::Write) {
-        return (with_aux_links(d.into_response(), target), absent, Materialized::default());
+        return (
+            with_aux_links(d.into_response(), target),
+            absent,
+            Materialized::default(),
+        );
     }
     let existence = if guard.target_exists() {
         crate::notify::Existence::Existed
@@ -1402,42 +1571,76 @@ async fn put_write(
                 unreachable!("classify_body refuses a blob for any other target")
             };
             if crate::blob::BlobKey::of(r).is_none() {
-                return (StatusCode::URI_TOO_LONG.into_response(), existence, Materialized::default());
+                return (
+                    StatusCode::URI_TOO_LONG.into_response(),
+                    existence,
+                    Materialized::default(),
+                );
             }
             if let Err(res) = check_conditionals(store, st.blobs.as_ref(), &headers, target).await {
                 return (res, existence, Materialized::default());
             }
             let materialized = match guard.materialize().await {
                 Ok(m) => m,
-                Err(d) => return (with_aux_links(d.into_response(), target), existence, Materialized::default()),
+                Err(d) => {
+                    return (
+                        with_aux_links(d.into_response(), target),
+                        existence,
+                        Materialized::default(),
+                    )
+                }
             };
             // An early exit that carries what `emit_put` needs out alongside
             // the response (§6.3).
-            return (match put_blob(store, st.blobs.as_ref(), r, bytes, &mt).await {
-                Ok(()) => created(target),
-                Err(ResourceError::KeyTooLong) => StatusCode::URI_TOO_LONG.into_response(),
-                Err(e) => put_error(&e),
-            }, existence, materialized);
+            return (
+                match put_blob(store, st.blobs.as_ref(), r, bytes, &mt).await {
+                    Ok(()) => created(target),
+                    Err(ResourceError::KeyTooLong) => StatusCode::URI_TOO_LONG.into_response(),
+                    Err(e) => put_error(&e),
+                },
+                existence,
+                materialized,
+            );
         }
     };
     // §3.2.2, the skolem namespace is the server's.
     if dataset.uses_reserved_namespace() {
-        return ((StatusCode::BAD_REQUEST, "the urn:quadpod: namespace is reserved").into_response(),
-            existence, Materialized::default());
+        return (
+            (
+                StatusCode::BAD_REQUEST,
+                "the urn:quadpod: namespace is reserved",
+            )
+                .into_response(),
+            existence,
+            Materialized::default(),
+        );
     }
     // §3.4, a container's graph carries containment; an auxiliary's rules
     // would be invisible to WAC inside a subgraph.
     if dataset.has_named_graphs() && !matches!(target, Target::Resource(_)) {
-        return ((StatusCode::BAD_REQUEST, "named graphs are only allowed on resources").into_response(),
-            existence, Materialized::default());
+        return (
+            (
+                StatusCode::BAD_REQUEST,
+                "named graphs are only allowed on resources",
+            )
+                .into_response(),
+            existence,
+            Materialized::default(),
+        );
     }
     // Containment is server-managed. Refused here, before the ancestor walk
     // below writes anything, so a rejected PUT cannot leave a containment
     // triple pointing at a container it never created. Over the whole
     // dataset, not the default graph: otherwise the 409 is bypassed by
     // putting ldp:contains in a named graph.
-    if matches!(target, Target::Container(_)) && container::body_sets_containment(&triples_of(&dataset)) {
-        return (StatusCode::CONFLICT.into_response(), existence, Materialized::default());
+    if matches!(target, Target::Container(_))
+        && container::body_sets_containment(&triples_of(&dataset))
+    {
+        return (
+            StatusCode::CONFLICT.into_response(),
+            existence,
+            Materialized::default(),
+        );
     }
     // The version half of the same argument, and it applies to every format
     // rather than only the graph-shaped ones: a client that declared 1.1 was
@@ -1457,11 +1660,21 @@ async fn put_write(
         if let Some(existing) = existing {
             let held = existing.deskolemize().rdf_version();
             if declared < held {
-                return ((StatusCode::CONFLICT, format!(
-                    "this resource holds RDF {} terms that {} cannot carry; \
+                return (
+                    (
+                        StatusCode::CONFLICT,
+                        format!(
+                            "this resource holds RDF {} terms that {} cannot carry; \
                      send Content-Type with version={}, or DELETE it first",
-                    held.label(), declared.label(), held.label()
-                )).into_response(), existence, Materialized::default());
+                            held.label(),
+                            declared.label(),
+                            held.label()
+                        ),
+                    )
+                        .into_response(),
+                    existence,
+                    Materialized::default(),
+                );
             }
         }
     }
@@ -1495,11 +1708,19 @@ async fn put_write(
                         parts.push(format!("{blank_named} named by a blank node"));
                     }
                     let list = parts.join(", ");
-                    return ((StatusCode::CONFLICT, format!(
-                        "this resource has named graphs ({list}) that {} cannot carry; \
+                    return (
+                        (
+                            StatusCode::CONFLICT,
+                            format!(
+                                "this resource has named graphs ({list}) that {} cannot carry; \
                          write it as application/trig or application/ld+json, or DELETE it first",
-                        fmt.media_type()
-                    )).into_response(), existence, Materialized::default());
+                                fmt.media_type()
+                            ),
+                        )
+                            .into_response(),
+                        existence,
+                        Materialized::default(),
+                    );
                 }
             }
         }
@@ -1528,7 +1749,13 @@ async fn put_write(
     // separate check here that could drift from it.
     let materialized = match guard.materialize().await {
         Ok(m) => m,
-        Err(d) => return (with_aux_links(d.into_response(), target), existence, Materialized::default()),
+        Err(d) => {
+            return (
+                with_aux_links(d.into_response(), target),
+                existence,
+                Materialized::default(),
+            )
+        }
     };
     let res = match target {
         // An auxiliary exists only for an existing subject, and that rule is
@@ -1539,8 +1766,9 @@ async fn put_write(
             let triples = triples_of(&dataset.default_graph_only());
             match aux::put(store, a, &triples).await {
                 Ok(()) => warn_if_acl_grants_nothing(&st.space, a, &triples, created(target)),
-                Err(AuxError::SubjectMissing) =>
-                    (StatusCode::NOT_FOUND, AUX_SUBJECT_MISSING_MESSAGE).into_response(),
+                Err(AuxError::SubjectMissing) => {
+                    (StatusCode::NOT_FOUND, AUX_SUBJECT_MISSING_MESSAGE).into_response()
+                }
                 // RFC 9110 §15.5.14: the content is larger than this server is
                 // willing to process. The document is well-formed RDF and its
                 // meaning is understood (nothing about it is a client mistake
@@ -1548,8 +1776,9 @@ async fn put_write(
                 // which is also what tells the caller a smaller document would
                 // be accepted. Same answer the configured `max_body_bytes`
                 // gives one layer out, for the same reason.
-                Err(e @ AuxError::TooLarge(_)) =>
-                    (StatusCode::PAYLOAD_TOO_LARGE, e.to_string()).into_response(),
+                Err(e @ AuxError::TooLarge(_)) => {
+                    (StatusCode::PAYLOAD_TOO_LARGE, e.to_string()).into_response()
+                }
                 // Unreachable: `put` writes the auxiliary, so it never asks
                 // for one that is already there.
                 Err(e @ AuxError::Missing) => internal_error(&e),
@@ -1569,7 +1798,9 @@ async fn put_write(
             };
             let mut merged = triples_of(&dataset.default_graph_only());
             merged.extend(
-                existing.into_iter().filter(|t| t.predicate.as_str() == container::LDP_CONTAINS),
+                existing
+                    .into_iter()
+                    .filter(|t| t.predicate.as_str() == container::LDP_CONTAINS),
             );
             if let Err(e) = put_rdf(store, c, &merged).await {
                 return (put_error(&e), existence, materialized);
@@ -1579,24 +1810,32 @@ async fn put_write(
             }
             created(target)
         }
-        Target::Resource(r) => match put_dataset(store, st.blobs.as_ref(), r, &skolemized, fmt).await {
-            Ok(()) => created(target),
-            Err(e) => put_error(&e),
-        },
+        Target::Resource(r) => {
+            match put_dataset(store, st.blobs.as_ref(), r, &skolemized, fmt).await {
+                Ok(()) => created(target),
+                Err(e) => put_error(&e),
+            }
+        }
     };
     // The link describes the stored representation. `Target::Resource`'s
     // `Err` arm above is a tail expression flowing into `res` exactly like
     // its `Ok` arm, so findings alone cannot gate the link: a body that only
     // warned, followed by a `put_dataset` failure, would otherwise still
     // advertise a report for a write that stored nothing.
-    let res =
-        if findings.is_some() && res.status().is_success() { report_link(target, res) } else { res };
+    let res = if findings.is_some() && res.status().is_success() {
+        report_link(target, res)
+    } else {
+        res
+    };
     (res, existence, materialized)
 }
 
 async fn handle_post(
-    State(st): State<AppState>, Path(path): Path<String>, Extension(agent): Extension<Agent>,
-    headers: HeaderMap, body: Bytes,
+    State(st): State<AppState>,
+    Path(path): Path<String>,
+    Extension(agent): Extension<Agent>,
+    headers: HeaderMap,
+    body: Bytes,
 ) -> Response {
     match classify(&st.space, &format!("/{path}")) {
         Ok(target) => post_impl(st, agent, target, headers, body).await,
@@ -1605,7 +1844,10 @@ async fn handle_post(
 }
 
 async fn handle_post_root(
-    State(st): State<AppState>, Extension(agent): Extension<Agent>, headers: HeaderMap, body: Bytes,
+    State(st): State<AppState>,
+    Extension(agent): Extension<Agent>,
+    headers: HeaderMap,
+    body: Bytes,
 ) -> Response {
     match classify(&st.space, "/") {
         Ok(target) => post_impl(st, agent, target, headers, body).await,
@@ -1613,7 +1855,13 @@ async fn handle_post_root(
     }
 }
 
-async fn post_impl(st: AppState, agent: Agent, target: Target, headers: HeaderMap, body: Bytes) -> Response {
+async fn post_impl(
+    st: AppState,
+    agent: Agent,
+    target: Target,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
     let store = st.store.as_ref();
     // Authorize the target FIRST, even though Append on a non-container is a
     // meaningless grant in practice: the 409 below is derived from the
@@ -1696,17 +1944,27 @@ async fn post_impl(st: AppState, agent: Agent, target: Target, headers: HeaderMa
         Repr::Rdf(dataset, _, _) => {
             // §3.2.2, the skolem namespace is the server's.
             if dataset.uses_reserved_namespace() {
-                return (StatusCode::BAD_REQUEST, "the urn:quadpod: namespace is reserved").into_response();
+                return (
+                    StatusCode::BAD_REQUEST,
+                    "the urn:quadpod: namespace is reserved",
+                )
+                    .into_response();
             }
             // §3.4, the allocated child is always a resource or a container (never an
             // auxiliary, see above), so this is exactly `put_impl`'s check.
             if dataset.has_named_graphs() && !matches!(child, Target::Resource(_)) {
-                return (StatusCode::BAD_REQUEST, "named graphs are only allowed on resources").into_response();
+                return (
+                    StatusCode::BAD_REQUEST,
+                    "named graphs are only allowed on resources",
+                )
+                    .into_response();
             }
             // Containment is server-managed, for a container POST asks for
             // exactly as much as for one a PUT names, and refused before
             // anything is written, for the same reason.
-            if matches!(child, Target::Container(_)) && container::body_sets_containment(&triples_of(dataset)) {
+            if matches!(child, Target::Container(_))
+                && container::body_sets_containment(&triples_of(dataset))
+            {
                 return StatusCode::CONFLICT.into_response();
             }
             // Against the settled child, not the requested slug: the binding
@@ -1738,11 +1996,13 @@ async fn post_impl(st: AppState, agent: Agent, target: Target, headers: HeaderMa
     };
     let res = match &child {
         Target::Resource(r) => match repr {
-            Repr::Blob(bytes, mt) => match put_blob(store, st.blobs.as_ref(), r, bytes, &mt).await {
-                Ok(()) => created(&child),
-                Err(ResourceError::KeyTooLong) => StatusCode::URI_TOO_LONG.into_response(),
-                Err(e) => put_error(&e),
-            },
+            Repr::Blob(bytes, mt) => {
+                match put_blob(store, st.blobs.as_ref(), r, bytes, &mt).await {
+                    Ok(()) => created(&child),
+                    Err(ResourceError::KeyTooLong) => StatusCode::URI_TOO_LONG.into_response(),
+                    Err(e) => put_error(&e),
+                }
+            }
             Repr::Rdf(_, fmt, _) => {
                 let skolemized = skolemized.expect("Repr::Rdf produced a skolemized dataset above");
                 match put_dataset(store, st.blobs.as_ref(), r, &skolemized, fmt).await {
@@ -1775,7 +2035,11 @@ async fn post_impl(st: AppState, agent: Agent, target: Target, headers: HeaderMa
     // Mirrors `put_impl`'s tail: findings alone cannot gate the link, or a
     // body that only warned, followed by a storage failure, would advertise a
     // report for a child that was never created.
-    let res = if findings.is_some() && res.status().is_success() { report_link(&child, res) } else { res };
+    let res = if findings.is_some() && res.status().is_success() {
+        report_link(&child, res)
+    } else {
+        res
+    };
     crate::notify::emit_post(&st, &child, &materialized, res.status()).await;
     res
 }
@@ -1801,11 +2065,19 @@ fn options_impl(target: &Target, headers: &HeaderMap, version: RdfVersion) -> Re
     let mut out = HeaderMap::new();
     let methods = allowed_methods(target);
     out.insert(header::ALLOW, HeaderValue::from_static(methods));
-    out.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static(methods));
+    out.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static(methods),
+    );
     out.insert("accept-patch", HeaderValue::from_static(ACCEPT_PATCH));
     for (name, method) in [("accept-put", Write::Put), ("accept-post", Write::Post)] {
         if let Some(value) = accept_write(target, method, version) {
-            out.insert(name, value.parse().expect("media types and version labels are header-safe"));
+            out.insert(
+                name,
+                value
+                    .parse()
+                    .expect("media types and version labels are header-safe"),
+            );
         }
     }
     if let Some(requested) = headers.get(header::ACCESS_CONTROL_REQUEST_HEADERS) {
@@ -1815,7 +2087,9 @@ fn options_impl(target: &Target, headers: &HeaderMap, version: RdfVersion) -> Re
 }
 
 async fn handle_options(
-    State(st): State<AppState>, Path(path): Path<String>, headers: HeaderMap,
+    State(st): State<AppState>,
+    Path(path): Path<String>,
+    headers: HeaderMap,
 ) -> Response {
     match classify(&st.space, &format!("/{path}")) {
         Ok(target) => options_impl(&target, &headers, st.store.rdf_version()),
@@ -1831,24 +2105,31 @@ async fn handle_options_root(State(st): State<AppState>, headers: HeaderMap) -> 
 }
 
 async fn handle_get(
-    State(st): State<AppState>, Path(path): Path<String>, Extension(agent): Extension<Agent>,
-    RawQuery(query): RawQuery, headers: HeaderMap,
+    State(st): State<AppState>,
+    Path(path): Path<String>,
+    Extension(agent): Extension<Agent>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
 ) -> Response {
     match classify(&st.space, &format!("/{path}")) {
-        Ok(target) if wants_validation(query.as_deref()) =>
-            validate_view(st, agent, target, headers).await,
+        Ok(target) if wants_validation(query.as_deref()) => {
+            validate_view(st, agent, target, headers).await
+        }
         Ok(target) => get_impl(st, agent, target, headers).await,
         Err(status) => status.into_response(),
     }
 }
 
 async fn handle_get_root(
-    State(st): State<AppState>, Extension(agent): Extension<Agent>,
-    RawQuery(query): RawQuery, headers: HeaderMap,
+    State(st): State<AppState>,
+    Extension(agent): Extension<Agent>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
 ) -> Response {
     match classify(&st.space, "/") {
-        Ok(target) if wants_validation(query.as_deref()) =>
-            validate_view(st, agent, target, headers).await,
+        Ok(target) if wants_validation(query.as_deref()) => {
+            validate_view(st, agent, target, headers).await
+        }
         Ok(target) => get_impl(st, agent, target, headers).await,
         Err(status) => status.into_response(),
     }
@@ -1866,9 +2147,7 @@ fn wants_validation(query: Option<&str>) -> bool {
 /// stored: nothing here can go stale, because the report always describes
 /// the representation and the shape exactly as they are at the moment of the
 /// request.
-async fn validate_view(
-    st: AppState, agent: Agent, target: Target, headers: HeaderMap,
-) -> Response {
+async fn validate_view(st: AppState, agent: Agent, target: Target, headers: HeaderMap) -> Response {
     let store = st.store.as_ref();
     let guard = match Guard::probe(store, agent, target.clone()).await {
         Ok(g) => g,
@@ -1897,8 +2176,9 @@ async fn validate_view(
         // §5.3: a blob has no triples, so it is never validated, the same
         // "no report here" answer as an unconstrained resource, not a
         // vacuous `sh:conforms true` for a representation SHACL never saw.
-        Target::Resource(r) if matches!(kind_of(store, r).await, Ok(Some(Kind::Binary(_)))) =>
-            return with_aux_links(StatusCode::NOT_FOUND.into_response(), &target),
+        Target::Resource(r) if matches!(kind_of(store, r).await, Ok(Some(Kind::Binary(_)))) => {
+            return with_aux_links(StatusCode::NOT_FOUND.into_response(), &target)
+        }
         Target::Resource(r) => match get_dataset(store, r).await {
             Ok(Some(d)) => d.deskolemize(),
             Ok(None) => return with_aux_links(StatusCode::NOT_FOUND.into_response(), &target),
@@ -1913,8 +2193,9 @@ async fn validate_view(
             // write into `c` keeps succeeding, which is a contradiction no
             // client can act on (§10: `ldp:contains` is never in a data
             // graph here).
-            Ok(Some(t)) =>
-                ground_dataset(container::without_server_managed(t, c.graph_iri())).deskolemize(),
+            Ok(Some(t)) => {
+                ground_dataset(container::without_server_managed(t, c.graph_iri())).deskolemize()
+            }
             Ok(None) => return with_aux_links(StatusCode::NOT_FOUND.into_response(), &target),
             Err(e) => return put_error(&e),
         },
@@ -1933,7 +2214,10 @@ async fn validate_view(
     match fmt.serialize(&report.into_dataset()) {
         Ok(bytes) => {
             let mut out = HeaderMap::new();
-            out.insert(header::CONTENT_TYPE, fmt.media_type().parse().expect("static media type"));
+            out.insert(
+                header::CONTENT_TYPE,
+                fmt.media_type().parse().expect("static media type"),
+            );
             out.insert(header::VARY, "Accept".parse().expect("static"));
             (out, bytes).into_response()
         }
@@ -1983,15 +2267,25 @@ async fn blob_read(st: AppState, target: Target, headers: HeaderMap, mt: MediaTy
     let mut out = HeaderMap::new();
     out.insert(header::ETAG, tag.parse().expect("etag is header-safe"));
     out.insert(header::VARY, "Accept".parse().expect("static"));
-    if headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(tag.as_str()) {
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        == Some(tag.as_str())
+    {
         return with_allow(
             with_aux_links((StatusCode::NOT_MODIFIED, out).into_response(), &target),
-            &target, st.store.rdf_version());
+            &target,
+            st.store.rdf_version(),
+        );
     }
     // `MediaType` carries the `HeaderValue` its constructor validated, so
     // there is nothing here to assert.
     out.insert(header::CONTENT_TYPE, mt.header_value());
-    with_allow(with_aux_links((out, bytes).into_response(), &target), &target, st.store.rdf_version())
+    with_allow(
+        with_aux_links((out, bytes).into_response(), &target),
+        &target,
+        st.store.rdf_version(),
+    )
 }
 
 async fn get_impl(st: AppState, agent: Agent, target: Target, headers: HeaderMap) -> Response {
@@ -2013,7 +2307,9 @@ async fn get_impl(st: AppState, agent: Agent, target: Target, headers: HeaderMap
     match kind_of(store, r).await {
         // `st.clone()` rather than a move: `store` above borrows `st.store`,
         // and `AppState` is `Clone` over `Arc`s, so this costs two refcounts.
-        Ok(Some(Kind::Binary(mt))) => return blob_read(st.clone(), target.clone(), headers, mt).await,
+        Ok(Some(Kind::Binary(mt))) => {
+            return blob_read(st.clone(), target.clone(), headers, mt).await
+        }
         Ok(Some(Kind::Rdf)) => {}
         Ok(None) => return with_aux_links(StatusCode::NOT_FOUND.into_response(), &target),
         Err(ResourceError::InvalidIri) => return StatusCode::BAD_REQUEST.into_response(),
@@ -2038,13 +2334,19 @@ async fn get_impl(st: AppState, agent: Agent, target: Target, headers: HeaderMap
     // cannot list, so deriving the shape from it would leave that decision
     // resting on the narrower of the two questions. §6.1 puts the ETag before
     // de-skolemization for the same reason.
-    let shape = if stored.has_named_graphs() { Shape::Dataset } else { Shape::Graph };
+    let shape = if stored.has_named_graphs() {
+        Shape::Dataset
+    } else {
+        Shape::Graph
+    };
     let stored_type = stored_media_type(store, r)
         .await
         .ok()
         .flatten()
         .and_then(|m| Format::from_content_type(m.as_str()));
-    let Some((fmt, requested)) = negotiate(header_str(&headers, header::ACCEPT), shape, stored_type) else {
+    let Some((fmt, requested)) =
+        negotiate(header_str(&headers, header::ACCEPT), shape, stored_type)
+    else {
         return StatusCode::NOT_ACCEPTABLE.into_response();
     };
     // §5: what is served is the lower of what the client asked for
@@ -2053,16 +2355,27 @@ async fn get_impl(st: AppState, agent: Agent, target: Target, headers: HeaderMap
     let held = visible.rdf_version();
     let served_version = requested.min(held);
     let tag = stored.etag(fmt, served_version);
-    if headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(tag.as_str()) {
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        == Some(tag.as_str())
+    {
         let mut out = HeaderMap::new();
         out.insert(header::ETAG, tag.parse().expect("etag is header-safe"));
         out.insert(header::VARY, "Accept".parse().expect("static"));
         return with_read_headers(
-            (StatusCode::NOT_MODIFIED, out).into_response(), &target, &decision,
-            store.rdf_version());
+            (StatusCode::NOT_MODIFIED, out).into_response(),
+            &target,
+            &decision,
+            store.rdf_version(),
+        );
     }
     // §6.2: a graph format gets the default graph, and is told what it missed.
-    let served = if fmt.carries_dataset() { visible.clone() } else { visible.default_graph_only() };
+    let served = if fmt.carries_dataset() {
+        visible.clone()
+    } else {
+        visible.default_graph_only()
+    };
     let served = served.project_to(served_version);
     let bytes = match fmt.serialize(&served) {
         Ok(b) => b,
@@ -2086,7 +2399,8 @@ async fn get_impl(st: AppState, agent: Agent, target: Target, headers: HeaderMap
         header::CONTENT_TYPE,
         if held > RdfVersion::Rdf11 {
             format!("{};version={}", fmt.media_type(), served_version.label())
-                .parse().expect("media type and version label are token-safe")
+                .parse()
+                .expect("media type and version label are token-safe")
         } else {
             fmt.media_type().parse().expect("static media type")
         },
@@ -2098,10 +2412,17 @@ async fn get_impl(st: AppState, agent: Agent, target: Target, headers: HeaderMap
     // terms a `1.2-basic` resource does not have would be a worse answer than
     // saying nothing.
     if served_version < held {
-        out.append(header::LINK, format!(
-            "<{}>; rel=\"alternate\"; type=\"{};version={}\"",
-            r.graph_iri(), fmt.media_type(), held.label()
-        ).parse().expect("media type and version label are token-safe"));
+        out.append(
+            header::LINK,
+            format!(
+                "<{}>; rel=\"alternate\"; type=\"{};version={}\"",
+                r.graph_iri(),
+                fmt.media_type(),
+                held.label()
+            )
+            .parse()
+            .expect("media type and version label are token-safe"),
+        );
     }
     // Only when something was left out, an ordinary graph-shaped
     // resource served as Turtle has nothing to point `alternate` at, and
@@ -2111,9 +2432,15 @@ async fn get_impl(st: AppState, agent: Agent, target: Target, headers: HeaderMap
         // representation as a whole, so it needs nothing nameable to exist
         // (`docs/decisions.md`, ADR-13). Emitted first because it is
         // the claim the rest of this block qualifies.
-        out.append(header::LINK, format!(
-            "<{}>; rel=\"https://w3id.org/quadpod/ns#partialDataset\"", r.graph_iri()
-        ).parse().expect("resource iri is header-safe"));
+        out.append(
+            header::LINK,
+            format!(
+                "<{}>; rel=\"https://w3id.org/quadpod/ns#partialDataset\"",
+                r.graph_iri()
+            )
+            .parse()
+            .expect("resource iri is header-safe"),
+        );
         // `containsGraph` names what a client would recognise, so it is drawn
         // from the visible view: a graph the client named with a blank node
         // has no IRI it ever wrote, and the IRI the server minted for it is
@@ -2122,17 +2449,31 @@ async fn get_impl(st: AppState, agent: Agent, target: Target, headers: HeaderMap
         // gets no `containsGraph` at all, and is told what happened by
         // `partialDataset` above and the `alternate` links below.
         for name in visible.named_graphs() {
-            out.append(header::LINK, format!(
-                "<{}>; rel=\"https://w3id.org/quadpod/ns#containsGraph\"", name.as_str()
-            ).parse().expect("graph name is header-safe"));
+            out.append(
+                header::LINK,
+                format!(
+                    "<{}>; rel=\"https://w3id.org/quadpod/ns#containsGraph\"",
+                    name.as_str()
+                )
+                .parse()
+                .expect("graph name is header-safe"),
+            );
         }
         for alt in ["application/trig", "application/ld+json"] {
-            out.append(header::LINK, format!(
-                "<{}>; rel=\"alternate\"; type=\"{alt}\"", r.graph_iri()
-            ).parse().expect("static"));
+            out.append(
+                header::LINK,
+                format!("<{}>; rel=\"alternate\"; type=\"{alt}\"", r.graph_iri())
+                    .parse()
+                    .expect("static"),
+            );
         }
     }
-    with_read_headers((out, bytes).into_response(), &target, &decision, store.rdf_version())
+    with_read_headers(
+        (out, bytes).into_response(),
+        &target,
+        &decision,
+        store.rdf_version(),
+    )
 }
 
 /// The pre-dataset read path: containers and auxiliaries, whose graph never
@@ -2144,10 +2485,15 @@ async fn get_impl(st: AppState, agent: Agent, target: Target, headers: HeaderMap
 /// step out belongs here, the one place this shared path serializes, rather
 /// than inside a resource-shaped branch (design spec §4).
 async fn legacy_graph_read(
-    st: AppState, decision: &Decision, target: Target, headers: HeaderMap,
+    st: AppState,
+    decision: &Decision,
+    target: Target,
+    headers: HeaderMap,
 ) -> Response {
     let store = st.store.as_ref();
-    let Some((fmt, requested)) = negotiate(header_str(&headers, header::ACCEPT), Shape::Graph, None) else {
+    let Some((fmt, requested)) =
+        negotiate(header_str(&headers, header::ACCEPT), Shape::Graph, None)
+    else {
         return StatusCode::NOT_ACCEPTABLE.into_response();
     };
     match get_rdf(store, &target).await {
@@ -2159,14 +2505,20 @@ async fn legacy_graph_read(
             let held = visible.rdf_version();
             let served_version = requested.min(held);
             let tag = ground.etag(fmt, served_version);
-            if headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(tag.as_str()) {
+            if headers
+                .get(header::IF_NONE_MATCH)
+                .and_then(|v| v.to_str().ok())
+                == Some(tag.as_str())
+            {
                 // `Vary: Accept` on every negotiated response (§6.3), and this
                 // path negotiates as much as the resource path does.
                 let mut out = HeaderMap::new();
                 out.insert(header::ETAG, tag.parse().expect("etag is header-safe"));
                 out.insert(header::VARY, "Accept".parse().expect("static"));
                 return with_read_headers(
-                    (StatusCode::NOT_MODIFIED, out).into_response(), &target, decision,
+                    (StatusCode::NOT_MODIFIED, out).into_response(),
+                    &target,
+                    decision,
                     store.rdf_version(),
                 );
             }
@@ -2177,7 +2529,8 @@ async fn legacy_graph_read(
                         header::CONTENT_TYPE,
                         if held > RdfVersion::Rdf11 {
                             format!("{};version={}", fmt.media_type(), served_version.label())
-                                .parse().expect("media type and version label are token-safe")
+                                .parse()
+                                .expect("media type and version label are token-safe")
                         } else {
                             fmt.media_type().parse().expect("static media type")
                         },
@@ -2185,13 +2538,24 @@ async fn legacy_graph_read(
                     headers.insert(header::ETAG, tag.parse().expect("etag is header-safe"));
                     headers.insert(header::VARY, "Accept".parse().expect("static"));
                     if served_version < held {
-                        headers.append(header::LINK, format!(
-                            "<{}>; rel=\"alternate\"; type=\"{};version={}\"",
-                            target.graph_iri(), fmt.media_type(), held.label()
-                        ).parse().expect("media type and version label are token-safe"));
+                        headers.append(
+                            header::LINK,
+                            format!(
+                                "<{}>; rel=\"alternate\"; type=\"{};version={}\"",
+                                target.graph_iri(),
+                                fmt.media_type(),
+                                held.label()
+                            )
+                            .parse()
+                            .expect("media type and version label are token-safe"),
+                        );
                     }
                     with_read_headers(
-                        (headers, bytes).into_response(), &target, decision, store.rdf_version())
+                        (headers, bytes).into_response(),
+                        &target,
+                        decision,
+                        store.rdf_version(),
+                    )
                 }
                 Err(e) => internal_error(&e),
             }
@@ -2205,7 +2569,9 @@ async fn legacy_graph_read(
 }
 
 async fn handle_delete(
-    State(st): State<AppState>, Path(path): Path<String>, Extension(agent): Extension<Agent>,
+    State(st): State<AppState>,
+    Path(path): Path<String>,
+    Extension(agent): Extension<Agent>,
 ) -> Response {
     match classify(&st.space, &format!("/{path}")) {
         Ok(target) => delete_impl(st, agent, target).await,
@@ -2214,7 +2580,8 @@ async fn handle_delete(
 }
 
 async fn handle_delete_root(
-    State(st): State<AppState>, Extension(agent): Extension<Agent>,
+    State(st): State<AppState>,
+    Extension(agent): Extension<Agent>,
 ) -> Response {
     match classify(&st.space, "/") {
         Ok(target) => delete_impl(st, agent, target).await,

@@ -22,8 +22,8 @@ use async_trait::async_trait;
 use oxigraph::model::{NamedOrBlankNode, Term};
 use tokio::sync::RwLock;
 
-use super::safe_fetch::{guarded_get, FetchPolicy, GuardedClient};
 use super::cache::insert_bounded;
+use super::safe_fetch::{guarded_get, FetchPolicy, GuardedClient};
 use super::AuthError;
 use crate::rdf::Format;
 
@@ -403,10 +403,16 @@ mod tests {
         });
 
         let verifier = permissive_verifier();
-        assert!(verifier.authorizes(&webid, "https://idp.example/").await.is_err());
+        assert!(verifier
+            .authorizes(&webid, "https://idp.example/")
+            .await
+            .is_err());
         assert_eq!(hits.load(Ordering::SeqCst), 1);
 
-        assert!(verifier.authorizes(&webid, "https://idp.example/").await.is_err());
+        assert!(verifier
+            .authorizes(&webid, "https://idp.example/")
+            .await
+            .is_err());
         assert_eq!(hits.load(Ordering::SeqCst), 1);
     }
 

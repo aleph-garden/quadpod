@@ -14,9 +14,12 @@
 //! another origin can make the browser send the cookie, but cannot read it,
 //! so it cannot fill in the field.
 
-use axum::{body::{Body, Bytes}, extract::{Form, FromRequest, Request},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
-    response::{IntoResponse, Response}};
+use axum::{
+    body::{Body, Bytes},
+    extract::{Form, FromRequest, Request},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+};
 use serde::de::DeserializeOwned;
 use subtle::ConstantTimeEq;
 
@@ -102,7 +105,9 @@ impl<T: DeserializeOwned> FromRequest<AppState> for CsrfForm<T> {
     type Rejection = Response;
 
     async fn from_request(req: Request, state: &AppState) -> Result<Self, Self::Rejection> {
-        let expected = Expected::of(state, req.headers()).await.map_err(|e| crate::http::internal_error(&e))?;
+        let expected = Expected::of(state, req.headers())
+            .await
+            .map_err(|e| crate::http::internal_error(&e))?;
         let (parts, body) = req.into_parts();
         let bytes = Bytes::from_request(Request::from_parts(parts.clone(), body), state)
             .await
@@ -117,9 +122,10 @@ impl<T: DeserializeOwned> FromRequest<AppState> for CsrfForm<T> {
         if !valid {
             return Err(StatusCode::FORBIDDEN.into_response());
         }
-        let Form(fields) = Form::<T>::from_request(Request::from_parts(parts, Body::from(bytes)), state)
-            .await
-            .map_err(IntoResponse::into_response)?;
+        let Form(fields) =
+            Form::<T>::from_request(Request::from_parts(parts, Body::from(bytes)), state)
+                .await
+                .map_err(IntoResponse::into_response)?;
         Ok(CsrfForm(fields))
     }
 }

@@ -11,7 +11,10 @@ pub enum RdfError {
     #[error("unsupported media type")]
     UnsupportedType,
     #[error("this representation is RDF {}, and {} was declared", found.label(), allowed.label())]
-    UnsupportedRdfVersion { found: RdfVersion, allowed: RdfVersion },
+    UnsupportedRdfVersion {
+        found: RdfVersion,
+        allowed: RdfVersion,
+    },
 }
 
 fn media_type(ct: &str) -> &str {
@@ -121,8 +124,20 @@ fn is_tchar(b: u8) -> bool {
     b.is_ascii_alphanumeric()
         || matches!(
             b,
-            b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+'
-                | b'-' | b'.' | b'^' | b'_' | b'`' | b'|' | b'~'
+            b'!' | b'#'
+                | b'$'
+                | b'%'
+                | b'&'
+                | b'\''
+                | b'*'
+                | b'+'
+                | b'-'
+                | b'.'
+                | b'^'
+                | b'_'
+                | b'`'
+                | b'|'
+                | b'~'
         )
 }
 
@@ -163,7 +178,10 @@ impl MediaType {
             }
         }
         let header = http::HeaderValue::from_str(s).ok()?;
-        Some(Self { raw: s.to_owned(), header })
+        Some(Self {
+            raw: s.to_owned(),
+            header,
+        })
     }
 
     pub fn as_str(&self) -> &str {
@@ -257,9 +275,12 @@ impl Format {
     /// contract is a property of the wire, not of parsing, refusing 1.2 in a
     /// fetched WebID document or in this pod's own validation report would
     /// add a failure mode with nothing behind it.
-    pub fn parse(&self, bytes: &[u8], base_iri: &str, declared: RdfVersion)
-        -> Result<Dataset, RdfError>
-    {
+    pub fn parse(
+        &self,
+        bytes: &[u8],
+        base_iri: &str,
+        declared: RdfVersion,
+    ) -> Result<Dataset, RdfError> {
         let parser = RdfParser::from_format(self.0)
             .with_base_iri(base_iri)
             .map_err(|e| RdfError::Parse(e.to_string()))?;
@@ -276,7 +297,10 @@ impl Format {
         // through, which is what made the wire contract half true.
         let found = parsed.rdf_version();
         if found > declared {
-            return Err(RdfError::UnsupportedRdfVersion { found, allowed: declared });
+            return Err(RdfError::UnsupportedRdfVersion {
+                found,
+                allowed: declared,
+            });
         }
         Ok(parsed)
     }
@@ -294,7 +318,8 @@ impl Format {
         quads.sort_by_key(|q| q.to_string());
         let mut ser = RdfSerializer::from_format(self.0).for_writer(Vec::new());
         for q in &quads {
-            ser.serialize_quad(q).map_err(|e| RdfError::Serialize(e.to_string()))?;
+            ser.serialize_quad(q)
+                .map_err(|e| RdfError::Serialize(e.to_string()))?;
         }
         ser.finish().map_err(|e| RdfError::Serialize(e.to_string()))
     }
@@ -318,13 +343,19 @@ fn ranked_accept(accept: &str) -> Vec<(f32, usize, &str, &str)> {
         let mut bits = part.split(';');
         let mt = bits.next().unwrap_or("").trim();
         let q = bits
-            .filter_map(|p| p.trim().strip_prefix("q=").and_then(|v| v.parse::<f32>().ok()))
+            .filter_map(|p| {
+                p.trim()
+                    .strip_prefix("q=")
+                    .and_then(|v| v.parse::<f32>().ok())
+            })
             .next()
             .unwrap_or(1.0);
         ranked.push((q, i, mt, part.trim()));
     }
     ranked.sort_by(|a, b| {
-        b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1))
+        b.0.partial_cmp(&a.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.1.cmp(&b.1))
     });
     ranked
 }
@@ -369,12 +400,15 @@ pub(crate) fn accept_allows(accept: &str, mt: &MediaType) -> bool {
 /// `stored` is what the representation arrived as (§6.4); `*/*` resolves to
 /// it. `None` means nothing acceptable is supported at all, which is the only
 /// remaining `406`.
-pub(crate) fn negotiate(accept: &str, shape: Shape, stored: Option<Format>)
-    -> Option<(Format, RdfVersion)>
-{
+pub(crate) fn negotiate(
+    accept: &str,
+    shape: Shape,
+    stored: Option<Format>,
+) -> Option<(Format, RdfVersion)> {
     let usable = |f: Format| shape == Shape::Graph || f.carries_dataset();
     let fallback = || {
-        [ "text/turtle", "application/ld+json" ].iter()
+        ["text/turtle", "application/ld+json"]
+            .iter()
             .filter_map(|ct| Format::from_content_type(ct))
             .find(|f| usable(*f))
     };
@@ -382,7 +416,10 @@ pub(crate) fn negotiate(accept: &str, shape: Shape, stored: Option<Format>)
     if accept.is_empty() {
         // No `Accept` at all names no version either, and §4 reads silence
         // as RDF 1.1.
-        return stored.filter(|f| usable(*f)).or_else(fallback).map(|f| (f, RdfVersion::Rdf11));
+        return stored
+            .filter(|f| usable(*f))
+            .or_else(fallback)
+            .map(|f| (f, RdfVersion::Rdf11));
     }
 
     let ranked = ranked_accept(accept);
@@ -391,13 +428,15 @@ pub(crate) fn negotiate(accept: &str, shape: Shape, stored: Option<Format>)
     // range, not merely ranks it last. A named type at q=0 must also be
     // excluded from what a wildcard elsewhere in the list resolves to,
     // `*/*, text/turtle;q=0` means "anything but Turtle".
-    let rejected: Vec<String> = ranked.iter()
+    let rejected: Vec<String> = ranked
+        .iter()
         .filter(|(q, _, mt, _)| *q == 0.0 && !mt.ends_with("/*"))
         .map(|(_, _, mt, _)| mt.to_ascii_lowercase())
         .collect();
     let not_rejected = |f: Format| !rejected.iter().any(|r| r == f.media_type());
     let fallback_avoiding_rejected = || {
-        [ "text/turtle", "application/ld+json" ].iter()
+        ["text/turtle", "application/ld+json"]
+            .iter()
             .filter_map(|ct| Format::from_content_type(ct))
             .find(|f| usable(*f) && not_rejected(*f))
     };
@@ -417,8 +456,12 @@ pub(crate) fn negotiate(accept: &str, shape: Shape, stored: Option<Format>)
         // Media-type tokens are case-insensitive per RFC 9110 §8.3.1, so
         // `Text/*` must match the wildcard arms too.
         let candidate = match mt.to_ascii_lowercase().as_str() {
-            "*/*" => stored.filter(|f| usable(*f) && not_rejected(*f)).or_else(fallback_avoiding_rejected),
-            "text/*" => Format::from_content_type("text/turtle").filter(|f| usable(*f) && not_rejected(*f)),
+            "*/*" => stored
+                .filter(|f| usable(*f) && not_rejected(*f))
+                .or_else(fallback_avoiding_rejected),
+            "text/*" => {
+                Format::from_content_type("text/turtle").filter(|f| usable(*f) && not_rejected(*f))
+            }
             "application/*" => fallback_avoiding_rejected(),
             other => Format::from_content_type(other).filter(|f| usable(*f)),
         };
@@ -437,7 +480,8 @@ pub(crate) fn negotiate(accept: &str, shape: Shape, stored: Option<Format>)
     // recognises at all falls through to the `None` below, the one remaining
     // `406`.
     let lax_fallback = || {
-        [ "text/turtle", "application/ld+json" ].iter()
+        ["text/turtle", "application/ld+json"]
+            .iter()
             .filter_map(|ct| Format::from_content_type(ct))
             .find(|f| not_rejected(*f))
     };
@@ -490,7 +534,11 @@ mod tests {
         let mut seen: Vec<&str> = Format::ALL.iter().map(|f| f.media_type()).collect();
         seen.sort_unstable();
         seen.dedup();
-        assert_eq!(seen.len(), Format::ALL.len(), "two entries share a media type");
+        assert_eq!(
+            seen.len(),
+            Format::ALL.len(),
+            "two entries share a media type"
+        );
     }
 
     /// §2.1: the labels are ordered by containment, data valid at a lower
@@ -506,7 +554,10 @@ mod tests {
     /// which says a missing parameter means 1.2.
     #[test]
     fn a_missing_version_parameter_means_1_1() {
-        assert_eq!(RdfVersion::from_media_type("text/turtle"), Some(RdfVersion::Rdf11));
+        assert_eq!(
+            RdfVersion::from_media_type("text/turtle"),
+            Some(RdfVersion::Rdf11)
+        );
     }
 
     #[test]
@@ -552,7 +603,10 @@ mod tests {
         let ttl = b"<http://e/s> <http://e/p> <<( <http://e/a> <http://e/b> <http://e/c> )>> .";
         assert!(matches!(
             fmt.parse(ttl, "http://e/", crate::rdf::RdfVersion::Rdf11),
-            Err(RdfError::UnsupportedRdfVersion { found: RdfVersion::Rdf12, .. })
+            Err(RdfError::UnsupportedRdfVersion {
+                found: RdfVersion::Rdf12,
+                ..
+            })
         ));
     }
 
@@ -566,7 +620,10 @@ mod tests {
         let ttl = br#"<http://e/s> <http://e/p> "hello"@en--ltr ."#;
         assert!(matches!(
             fmt.parse(ttl, "http://e/", crate::rdf::RdfVersion::Rdf11),
-            Err(RdfError::UnsupportedRdfVersion { found: RdfVersion::Rdf12Basic, .. })
+            Err(RdfError::UnsupportedRdfVersion {
+                found: RdfVersion::Rdf12Basic,
+                ..
+            })
         ));
     }
 
@@ -576,7 +633,13 @@ mod tests {
     fn an_ordinary_triple_still_parses() {
         let fmt = Format::from_content_type("text/turtle").unwrap();
         let ttl = b"<http://e/s> <http://e/p> <http://e/o> .";
-        assert_eq!(fmt.parse(ttl, "http://e/", crate::rdf::RdfVersion::Rdf11).unwrap().quads().len(), 1);
+        assert_eq!(
+            fmt.parse(ttl, "http://e/", crate::rdf::RdfVersion::Rdf11)
+                .unwrap()
+                .quads()
+                .len(),
+            1
+        );
     }
 
     // Not superseded by the JSON-LD-named-graph tests below: this pins that
@@ -593,12 +656,27 @@ mod tests {
         )]);
 
         let ttl = turtle.serialize(&ds).unwrap();
-        let via_ttl = turtle.parse(&ttl, "https://pod.toph.so/foo", crate::rdf::RdfVersion::Rdf11).unwrap();
+        let via_ttl = turtle
+            .parse(
+                &ttl,
+                "https://pod.toph.so/foo",
+                crate::rdf::RdfVersion::Rdf11,
+            )
+            .unwrap();
         let jsonld_bytes = jsonld.serialize(&via_ttl).unwrap();
-        let via_json = jsonld.parse(&jsonld_bytes, "https://pod.toph.so/foo", crate::rdf::RdfVersion::Rdf11).unwrap();
+        let via_json = jsonld
+            .parse(
+                &jsonld_bytes,
+                "https://pod.toph.so/foo",
+                crate::rdf::RdfVersion::Rdf11,
+            )
+            .unwrap();
 
         assert_eq!(via_json.quads().len(), 1);
-        assert_eq!(via_json.quads()[0].predicate.as_str(), "http://schema.org/name");
+        assert_eq!(
+            via_json.quads()[0].predicate.as_str(),
+            "http://schema.org/name"
+        );
         assert!(String::from_utf8_lossy(&jsonld_bytes).contains("schema.org/name"));
     }
 
@@ -610,7 +688,10 @@ mod tests {
         let nquads = Format::from_content_type("application/n-quads").unwrap();
         let ntriples = Format::from_content_type("application/n-triples").unwrap();
 
-        assert!(!turtle.carries_dataset(), "Turtle has no syntax for named graphs");
+        assert!(
+            !turtle.carries_dataset(),
+            "Turtle has no syntax for named graphs"
+        );
         assert!(!ntriples.carries_dataset());
         assert!(jsonld.carries_dataset());
         assert!(trig.carries_dataset());
@@ -621,7 +702,10 @@ mod tests {
         assert_eq!(trig.media_type(), "application/trig");
 
         // Parameters and case are per RFC 9110 §8.3.1.
-        assert_eq!(Format::from_content_type("TEXT/TURTLE; charset=utf-8"), Some(turtle));
+        assert_eq!(
+            Format::from_content_type("TEXT/TURTLE; charset=utf-8"),
+            Some(turtle)
+        );
         assert_eq!(Format::from_content_type("application/json"), None);
     }
 
@@ -637,10 +721,18 @@ mod tests {
     #[test]
     fn parse_keeps_the_graph_name() {
         let jsonld = Format::from_content_type("application/ld+json").unwrap();
-        let ds = jsonld.parse(NAMED_GRAPH_JSONLD.as_bytes(), "https://pod.toph.so/c/notes", crate::rdf::RdfVersion::Rdf11).unwrap();
+        let ds = jsonld
+            .parse(
+                NAMED_GRAPH_JSONLD.as_bytes(),
+                "https://pod.toph.so/c/notes",
+                crate::rdf::RdfVersion::Rdf11,
+            )
+            .unwrap();
 
         assert_eq!(ds.quads().len(), 2);
-        let named: Vec<_> = ds.quads().iter()
+        let named: Vec<_> = ds
+            .quads()
+            .iter()
             .filter(|q| q.graph_name != oxigraph::model::GraphName::DefaultGraph)
             .collect();
         assert_eq!(named.len(), 1, "one quad sits in a named graph");
@@ -662,15 +754,25 @@ mod tests {
         let p = NamedNode::new("http://schema.org/name").unwrap();
         let q1 = Quad::new(
             NamedNode::new("http://example.org/alice").unwrap(),
-            p.clone(), Literal::new_simple_literal("Alice"), g.clone());
+            p.clone(),
+            Literal::new_simple_literal("Alice"),
+            g.clone(),
+        );
         let q2 = Quad::new(
             NamedNode::new("http://example.org/bob").unwrap(),
-            p, Literal::new_simple_literal("Bob"), g);
+            p,
+            Literal::new_simple_literal("Bob"),
+            g,
+        );
 
         let forward = Dataset::new(vec![q1.clone(), q2.clone()]);
         let backward = Dataset::new(vec![q2, q1]);
 
-        for ct in ["application/trig", "application/n-quads", "application/ld+json"] {
+        for ct in [
+            "application/trig",
+            "application/n-quads",
+            "application/ld+json",
+        ] {
             let f = Format::from_content_type(ct).unwrap();
             assert_eq!(
                 f.serialize(&forward).unwrap(),
@@ -689,19 +791,29 @@ mod tests {
         // first, but the client also offered a format that carries everything.
         assert_eq!(
             neg("text/turtle, application/ld+json", Shape::Dataset, None),
-            Some(jsonld));
+            Some(jsonld)
+        );
         // On a graph-shaped resource the same header takes the first match.
         assert_eq!(
             neg("text/turtle, application/ld+json", Shape::Graph, None),
-            Some(turtle));
+            Some(turtle)
+        );
         // q-values outrank order.
         assert_eq!(
-            neg("application/ld+json;q=0.2, text/turtle;q=0.9", Shape::Graph, None),
-            Some(turtle));
+            neg(
+                "application/ld+json;q=0.2, text/turtle;q=0.9",
+                Shape::Graph,
+                None
+            ),
+            Some(turtle)
+        );
         // `*/*` resolves to what the resource arrived as (§6.4).
         assert_eq!(neg("*/*", Shape::Graph, Some(turtle)), Some(turtle));
-        assert_eq!(neg("*/*", Shape::Dataset, Some(turtle)), Some(jsonld),
-            "stored format cannot serve it, so fall to one that can");
+        assert_eq!(
+            neg("*/*", Shape::Dataset, Some(turtle)),
+            Some(jsonld),
+            "stored format cannot serve it, so fall to one that can"
+        );
         // text/* is scoped by its type.
         assert_eq!(neg("text/*", Shape::Graph, None), Some(turtle));
         // Nothing supported at all is the only remaining 406.
@@ -725,8 +837,14 @@ mod tests {
         // unsupported outright, nothing left to serve.
         assert_eq!(neg("image/png, text/turtle;q=0", Shape::Graph, None), None);
         // `*/*` must not resolve to a type excluded elsewhere in the list.
-        assert_ne!(neg("*/*, text/turtle;q=0", Shape::Graph, None), Some(Format::from_content_type("text/turtle").unwrap()));
-        assert_eq!(neg("*/*, text/turtle;q=0", Shape::Graph, None), Some(jsonld));
+        assert_ne!(
+            neg("*/*, text/turtle;q=0", Shape::Graph, None),
+            Some(Format::from_content_type("text/turtle").unwrap())
+        );
+        assert_eq!(
+            neg("*/*, text/turtle;q=0", Shape::Graph, None),
+            Some(jsonld)
+        );
     }
 
     #[test]
@@ -760,8 +878,11 @@ mod tests {
     fn a_wildcard_range_still_serves_a_dataset_shaped_resource() {
         let turtle = Format::from_content_type("text/turtle").unwrap();
         assert_eq!(neg("text/*", Shape::Dataset, None), Some(turtle));
-        assert_eq!(neg("Text/*", Shape::Dataset, None), Some(turtle),
-            "media ranges are case-insensitive here too (RFC 9110 §8.3.1)");
+        assert_eq!(
+            neg("Text/*", Shape::Dataset, None),
+            Some(turtle),
+            "media ranges are case-insensitive here too (RFC 9110 §8.3.1)"
+        );
         // Still scoped by its type, and still refusable.
         assert_eq!(neg("text/*, text/turtle;q=0", Shape::Dataset, None), None);
         assert_eq!(neg("image/*", Shape::Dataset, None), None);
@@ -769,18 +890,31 @@ mod tests {
 
     #[test]
     fn media_type_accepts_what_rfc_9110_calls_a_media_type() {
-        assert_eq!(MediaType::parse("text/plain").unwrap().as_str(), "text/plain");
         assert_eq!(
-            MediaType::parse("text/plain; charset=utf-8").unwrap().as_str(),
+            MediaType::parse("text/plain").unwrap().as_str(),
+            "text/plain"
+        );
+        assert_eq!(
+            MediaType::parse("text/plain; charset=utf-8")
+                .unwrap()
+                .as_str(),
             "text/plain; charset=utf-8",
             "a token parameter is kept verbatim — it is what the client declared"
         );
-        assert_eq!(MediaType::parse("  image/png  ").unwrap().as_str(), "image/png");
+        assert_eq!(
+            MediaType::parse("  image/png  ").unwrap().as_str(),
+            "image/png"
+        );
         // Tokens are case-insensitive, so comparison uses the lowercased
         // essence while the stored form keeps the client's spelling.
-        assert_eq!(MediaType::parse("Image/PNG").unwrap().essence(), "image/png");
         assert_eq!(
-            MediaType::parse("text/plain; charset=utf-8").unwrap().essence(),
+            MediaType::parse("Image/PNG").unwrap().essence(),
+            "image/png"
+        );
+        assert_eq!(
+            MediaType::parse("text/plain; charset=utf-8")
+                .unwrap()
+                .essence(),
             "text/plain",
             "essence drops parameters"
         );
@@ -794,20 +928,20 @@ mod tests {
     #[test]
     fn media_type_refuses_anything_that_could_leave_a_sparql_literal() {
         for bad in [
-            r#"text/plain; boundary="x""#,   // quoted-string parameter
-            r#"text/plain"; x="#,            // a bare quote
-            r"text/plain\",                  // a backslash
-            "text/plain\u{7f}",              // DEL, a CTL
-            "text/plain\nX-Evil: 1",         // LF, if it ever reached us
-            "textplain",                     // no slash
-            "/plain",                        // empty type
-            "text/",                         // empty subtype
-            "",                              // nothing at all
-            "text/plain; charset",           // parameter with no value
-            "text/plain;\ncharset=utf8",     // LF hiding at a segment boundary
-            "text/plain;\rcharset=utf8",     // CR hiding at a segment boundary
-            "text/plain;\tcharset=utf8",     // tab hiding at a segment boundary
-            "text/plain; charset =\tutf8",   // whitespace straddling `=`
+            r#"text/plain; boundary="x""#, // quoted-string parameter
+            r#"text/plain"; x="#,          // a bare quote
+            r"text/plain\",                // a backslash
+            "text/plain\u{7f}",            // DEL, a CTL
+            "text/plain\nX-Evil: 1",       // LF, if it ever reached us
+            "textplain",                   // no slash
+            "/plain",                      // empty type
+            "text/",                       // empty subtype
+            "",                            // nothing at all
+            "text/plain; charset",         // parameter with no value
+            "text/plain;\ncharset=utf8",   // LF hiding at a segment boundary
+            "text/plain;\rcharset=utf8",   // CR hiding at a segment boundary
+            "text/plain;\tcharset=utf8",   // tab hiding at a segment boundary
+            "text/plain; charset =\tutf8", // whitespace straddling `=`
         ] {
             assert!(MediaType::parse(bad).is_none(), "must refuse {bad:?}");
         }
@@ -816,7 +950,10 @@ mod tests {
     #[test]
     fn every_format_is_also_a_media_type() {
         let ttl = Format::from_content_type("text/turtle").unwrap();
-        assert_eq!(MediaType::parse(ttl.media_type()).unwrap().as_str(), "text/turtle");
+        assert_eq!(
+            MediaType::parse(ttl.media_type()).unwrap().as_str(),
+            "text/turtle"
+        );
     }
 
     // A MediaType that parsed is a header value that exists. No call site
@@ -824,7 +961,10 @@ mod tests {
     #[test]
     fn a_media_type_carries_its_header_value() {
         let mt = MediaType::parse("text/plain; charset=utf-8").unwrap();
-        assert_eq!(mt.header_value().to_str().unwrap(), "text/plain; charset=utf-8");
+        assert_eq!(
+            mt.header_value().to_str().unwrap(),
+            "text/plain; charset=utf-8"
+        );
         assert_eq!(mt.header_value().to_str().unwrap(), mt.as_str());
     }
 
@@ -836,11 +976,17 @@ mod tests {
         let png = MediaType::parse("image/png").unwrap();
         let txt = MediaType::parse("text/plain; charset=utf-8").unwrap();
 
-        assert!(accept_allows("", &png), "no Accept header means no constraint");
+        assert!(
+            accept_allows("", &png),
+            "no Accept header means no constraint"
+        );
         assert!(accept_allows("*/*", &png));
         assert!(accept_allows("image/*", &png));
         assert!(accept_allows("image/png", &png));
-        assert!(accept_allows("Image/PNG", &png), "ranges are case-insensitive");
+        assert!(
+            accept_allows("Image/PNG", &png),
+            "ranges are case-insensitive"
+        );
         assert!(accept_allows("text/turtle, image/png;q=0.1", &png));
         // Parameters do not take part in the match; the essence does.
         assert!(accept_allows("text/plain", &txt));
@@ -857,9 +1003,21 @@ mod tests {
         let png = MediaType::parse("image/png").unwrap();
 
         assert!(!accept_allows("image/png;q=0", &png));
-        assert!(!accept_allows("*/*, image/png;q=0", &png), "specific overrides */*");
-        assert!(!accept_allows("image/png;q=0, */*", &png), "and order does not matter");
-        assert!(accept_allows("*/*;q=0, image/png", &png), "and it works the other way");
-        assert!(!accept_allows("image/*;q=0, */*", &png), "type/* overrides */*");
+        assert!(
+            !accept_allows("*/*, image/png;q=0", &png),
+            "specific overrides */*"
+        );
+        assert!(
+            !accept_allows("image/png;q=0, */*", &png),
+            "and order does not matter"
+        );
+        assert!(
+            accept_allows("*/*;q=0, image/png", &png),
+            "and it works the other way"
+        );
+        assert!(
+            !accept_allows("image/*;q=0, */*", &png),
+            "type/* overrides */*"
+        );
     }
 }

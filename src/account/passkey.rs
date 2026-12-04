@@ -106,7 +106,9 @@ fn literal(value: String) -> sparql::Literal {
 fn record(s: &QuerySolution) -> Result<PasskeyRecord, AccountError> {
     let text = |var: &str| match s.get(var) {
         Some(Term::Literal(l)) => Ok(l.value().to_owned()),
-        other => Err(AccountError::Malformed(format!("passkey {var} is not a literal: {other:?}"))),
+        other => Err(AccountError::Malformed(format!(
+            "passkey {var} is not a literal: {other:?}"
+        ))),
     };
     let id = match s.get("s") {
         Some(Term::NamedNode(n)) => n
@@ -118,7 +120,12 @@ fn record(s: &QuerySolution) -> Result<PasskeyRecord, AccountError> {
     .ok_or_else(|| AccountError::Malformed("passkey record has no ID".into()))?;
     let passkey = serde_json::from_str(&text("credential")?)
         .map_err(|e| AccountError::Malformed(format!("passkey {id}: {e}")))?;
-    Ok(PasskeyRecord { id, label: text("label")?, created: text("created")?, passkey })
+    Ok(PasskeyRecord {
+        id,
+        label: text("label")?,
+        created: text("created")?,
+        passkey,
+    })
 }
 
 /// A syntactically valid passkey for tests: `webauthn_rs` builds a real one
@@ -160,7 +167,9 @@ mod tests {
     async fn a_record_round_trips() {
         let store = OxigraphStore::in_memory().unwrap();
         let passkey = test_passkey(1);
-        let id = add_passkey(&store, "laptop \"work\"", &passkey).await.unwrap();
+        let id = add_passkey(&store, "laptop \"work\"", &passkey)
+            .await
+            .unwrap();
         let records = passkeys(&store).await.unwrap();
         assert_eq!(records.len(), 1);
         let r = &records[0];
@@ -168,16 +177,27 @@ mod tests {
         assert_eq!(r.label, "laptop \"work\"");
         assert_eq!(json(&r.passkey), json(&passkey));
         assert_eq!(r.passkey.cred_id(), passkey.cred_id());
-        assert!(r.created.starts_with("20"), "an xsd:dateTime: {}", r.created);
+        assert!(
+            r.created.starts_with("20"),
+            "an xsd:dateTime: {}",
+            r.created
+        );
     }
 
     #[tokio::test]
     async fn passkeys_list_in_the_order_they_were_added() {
         let store = OxigraphStore::in_memory().unwrap();
         for (seed, label) in [(1, "first"), (2, "second"), (3, "third")] {
-            add_passkey(&store, label, &test_passkey(seed)).await.unwrap();
+            add_passkey(&store, label, &test_passkey(seed))
+                .await
+                .unwrap();
         }
-        let labels: Vec<String> = passkeys(&store).await.unwrap().into_iter().map(|r| r.label).collect();
+        let labels: Vec<String> = passkeys(&store)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| r.label)
+            .collect();
         assert_eq!(labels, ["first", "second", "third"]);
     }
 
@@ -187,7 +207,12 @@ mod tests {
         let a = add_passkey(&store, "a", &test_passkey(1)).await.unwrap();
         let b = add_passkey(&store, "b", &test_passkey(2)).await.unwrap();
         remove_passkey(&store, a).await.unwrap();
-        let left: Vec<uuid::Uuid> = passkeys(&store).await.unwrap().into_iter().map(|r| r.id).collect();
+        let left: Vec<uuid::Uuid> = passkeys(&store)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
         assert_eq!(left, [b]);
     }
 
@@ -196,7 +221,9 @@ mod tests {
         let store = OxigraphStore::in_memory().unwrap();
         add_passkey(&store, "a", &test_passkey(1)).await.unwrap();
         add_passkey(&store, "b", &test_passkey(2)).await.unwrap();
-        let err = remove_passkey(&store, uuid::Uuid::new_v4()).await.unwrap_err();
+        let err = remove_passkey(&store, uuid::Uuid::new_v4())
+            .await
+            .unwrap_err();
         assert!(matches!(err, AccountError::NoSuchCredential), "{err}");
     }
 
@@ -206,16 +233,25 @@ mod tests {
         let id = add_passkey(&store, "only", &test_passkey(1)).await.unwrap();
         let err = remove_passkey(&store, id).await.unwrap_err();
         assert!(matches!(err, AccountError::LastCredential), "{err}");
-        assert_eq!(passkeys(&store).await.unwrap().len(), 1, "the passkey remains");
+        assert_eq!(
+            passkeys(&store).await.unwrap().len(),
+            1,
+            "the passkey remains"
+        );
     }
 
     #[tokio::test]
     async fn the_only_password_cannot_be_removed() {
         let store = OxigraphStore::in_memory().unwrap();
-        set_password(&store, "the quick brown fox jumps").await.unwrap();
+        set_password(&store, "the quick brown fox jumps")
+            .await
+            .unwrap();
         let err = remove_password(&store).await.unwrap_err();
         assert!(matches!(err, AccountError::LastCredential), "{err}");
-        assert!(crate::account::has_password(&store).await.unwrap(), "the password remains");
+        assert!(
+            crate::account::has_password(&store).await.unwrap(),
+            "the password remains"
+        );
     }
 
     // The guard counts both kinds: a password goes while a passkey stays,
@@ -223,7 +259,9 @@ mod tests {
     #[tokio::test]
     async fn the_guard_counts_passwords_and_passkeys_together() {
         let store = OxigraphStore::in_memory().unwrap();
-        set_password(&store, "the quick brown fox jumps").await.unwrap();
+        set_password(&store, "the quick brown fox jumps")
+            .await
+            .unwrap();
         let id = add_passkey(&store, "only", &test_passkey(1)).await.unwrap();
         remove_password(&store).await.unwrap();
         assert!(!crate::account::has_password(&store).await.unwrap());
@@ -247,15 +285,21 @@ mod tests {
         assert!(has_credential(&store).await.unwrap());
 
         let store = OxigraphStore::in_memory().unwrap();
-        set_password(&store, "the quick brown fox jumps").await.unwrap();
+        set_password(&store, "the quick brown fox jumps")
+            .await
+            .unwrap();
         assert!(has_credential(&store).await.unwrap());
     }
 
     #[tokio::test]
     async fn an_update_replaces_the_credential_and_keeps_label_and_time() {
         let store = OxigraphStore::in_memory().unwrap();
-        let id = add_passkey(&store, "laptop", &test_passkey(1)).await.unwrap();
-        let other = add_passkey(&store, "phone", &test_passkey(2)).await.unwrap();
+        let id = add_passkey(&store, "laptop", &test_passkey(1))
+            .await
+            .unwrap();
+        let other = add_passkey(&store, "phone", &test_passkey(2))
+            .await
+            .unwrap();
         let before = passkeys(&store).await.unwrap();
         let mut counted = json(&test_passkey(1));
         counted["cred"]["counter"] = 7.into();
@@ -275,8 +319,12 @@ mod tests {
     #[tokio::test]
     async fn concurrent_removals_leave_one_credential() {
         let store = std::sync::Arc::new(OxigraphStore::in_memory().unwrap());
-        let a = add_passkey(store.as_ref(), "a", &test_passkey(1)).await.unwrap();
-        let b = add_passkey(store.as_ref(), "b", &test_passkey(2)).await.unwrap();
+        let a = add_passkey(store.as_ref(), "a", &test_passkey(1))
+            .await
+            .unwrap();
+        let b = add_passkey(store.as_ref(), "b", &test_passkey(2))
+            .await
+            .unwrap();
         let (ra, rb) = tokio::join!(
             {
                 let s = store.clone();
@@ -288,7 +336,11 @@ mod tests {
             },
         );
         let results = [ra.unwrap(), rb.unwrap()];
-        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1, "{results:?}");
+        assert_eq!(
+            results.iter().filter(|r| r.is_ok()).count(),
+            1,
+            "{results:?}"
+        );
         assert_eq!(passkeys(store.as_ref()).await.unwrap().len(), 1);
     }
 }

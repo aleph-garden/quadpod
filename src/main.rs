@@ -1,6 +1,10 @@
+use quadpod::{
+    auth::{GuardedClient, HttpJwksResolver, HttpWebIdIssuers, InMemoryJtiReplayStore},
+    config::{Invocation, OwnerCommand},
+    http::{router, AccountState, AppState},
+    space::GraphName,
+};
 use std::sync::Arc;
-use quadpod::{auth::{GuardedClient, HttpJwksResolver, HttpWebIdIssuers, InMemoryJtiReplayStore},
-    config::{Invocation, OwnerCommand}, http::{AccountState, AppState, router}, space::GraphName};
 
 #[tokio::main]
 async fn main() {
@@ -67,8 +71,12 @@ async fn main() {
         }
     };
     let setup = match quadpod::account::Setup::at_start(
-        store.as_ref(), space.root().graph_iri(), std::time::SystemTime::now(),
-    ).await {
+        store.as_ref(),
+        space.root().graph_iri(),
+        std::time::SystemTime::now(),
+    )
+    .await
+    {
         Ok(s) => s,
         Err(e) => {
             eprintln!("{e}");
@@ -87,21 +95,37 @@ async fn main() {
             guarded_client.clone(),
             fetch_policy.clone(),
         )),
-        webid_verifier: Arc::new(HttpWebIdIssuers::new(guarded_client.clone(), fetch_policy.clone())),
+        webid_verifier: Arc::new(HttpWebIdIssuers::new(
+            guarded_client.clone(),
+            fetch_policy.clone(),
+        )),
         auth_config: Arc::new(cfg.auth_config()),
         replay: Arc::new(InMemoryJtiReplayStore::new()),
         max_body_bytes: cfg.max_body_bytes,
         op_keys,
         account: Arc::new(
-            AccountState::new(cfg.owner_webid.clone(), setup, cfg.base_uri.root().graph_iri())
-                .with_fetcher(Arc::new(quadpod::op::client::GuardedFetcher::new(guarded_client, fetch_policy))),
+            AccountState::new(
+                cfg.owner_webid.clone(),
+                setup,
+                cfg.base_uri.root().graph_iri(),
+            )
+            .with_fetcher(Arc::new(quadpod::op::client::GuardedFetcher::new(
+                guarded_client,
+                fetch_policy,
+            ))),
         ),
     };
     quadpod::container::provision_root(state.store.as_ref(), &state.space.root())
-        .await.expect("provision root container");
+        .await
+        .expect("provision root container");
     quadpod::wac::provision::provision_root_acl(
-        state.store.as_ref(), &state.space, &cfg.owner_webid, cfg.reset_root_acl,
-    ).await.expect("provision root ACL");
+        state.store.as_ref(),
+        &state.space,
+        &cfg.owner_webid,
+        cfg.reset_root_acl,
+    )
+    .await
+    .expect("provision root ACL");
     // A lookup refuses an expired session, registration or refresh token on
     // its own; the sweep deletes the records nobody presents again.
     let sweep_store = state.store.clone();
@@ -116,7 +140,8 @@ async fn main() {
             if let Err(e) = quadpod::account::sweep_registrations(sweep_store.as_ref(), now).await {
                 tracing::error!(error = %e, "registration sweep failed");
             }
-            if let Err(e) = quadpod::account::sweep_refresh_tokens(sweep_store.as_ref(), now).await {
+            if let Err(e) = quadpod::account::sweep_refresh_tokens(sweep_store.as_ref(), now).await
+            {
                 tracing::error!(error = %e, "refresh token sweep failed");
             }
         }

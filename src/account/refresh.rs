@@ -50,7 +50,13 @@ pub struct RefreshGrant {
 
 impl RefreshGrant {
     /// The grant that starts a new chain at `now`.
-    pub fn start(client_id: &str, jkt: &str, scope: &str, auth_time: SystemTime, now: SystemTime) -> Self {
+    pub fn start(
+        client_id: &str,
+        jkt: &str,
+        scope: &str,
+        auth_time: SystemTime,
+        now: SystemTime,
+    ) -> Self {
         Self {
             client_id: client_id.to_owned(),
             jkt: jkt.to_owned(),
@@ -67,9 +73,17 @@ impl RefreshGrant {
 static REDEEMING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Store a new refresh token for `grant` and return it.
-pub async fn issue_refresh(store: &dyn SparqlStore, grant: &RefreshGrant) -> Result<String, AccountError> {
+pub async fn issue_refresh(
+    store: &dyn SparqlStore,
+    grant: &RefreshGrant,
+) -> Result<String, AccountError> {
     let token = super::random_token();
-    store.update(&format!("INSERT DATA {{ GRAPH <{GRAPH}> {{ {} }} }}", record(&token, grant))).await?;
+    store
+        .update(&format!(
+            "INSERT DATA {{ GRAPH <{GRAPH}> {{ {} }} }}",
+            record(&token, grant)
+        ))
+        .await?;
     Ok(token)
 }
 
@@ -101,10 +115,13 @@ pub async fn redeem_refresh(
     };
     let text = |var: &str| match s.get(var) {
         Some(Term::Literal(l)) => Ok(l.value().to_owned()),
-        other => Err(AccountError::Malformed(format!("refresh token {var} is not a literal: {other:?}"))),
+        other => Err(AccountError::Malformed(format!(
+            "refresh token {var} is not a literal: {other:?}"
+        ))),
     };
     let time = |var: &str| {
-        parse_date_time(&text(var)?).ok_or_else(|| AccountError::Malformed(format!("refresh token {var} is not a time")))
+        parse_date_time(&text(var)?)
+            .ok_or_else(|| AccountError::Malformed(format!("refresh token {var} is not a time")))
     };
     let grant = RefreshGrant {
         client_id: text("client")?,
@@ -147,8 +164,13 @@ pub async fn delete_chain(store: &dyn SparqlStore, chain: &str) -> Result<(), Ac
 }
 
 /// Delete every refresh token issued to `client_id`.
-pub async fn delete_refresh_tokens(store: &dyn SparqlStore, client_id: &str) -> Result<(), AccountError> {
-    store.update(&delete_refresh_tokens_update(client_id)).await?;
+pub async fn delete_refresh_tokens(
+    store: &dyn SparqlStore,
+    client_id: &str,
+) -> Result<(), AccountError> {
+    store
+        .update(&delete_refresh_tokens_update(client_id))
+        .await?;
     Ok(())
 }
 
@@ -164,7 +186,10 @@ pub(super) fn delete_refresh_tokens_update(client_id: &str) -> String {
 }
 
 /// Delete every refresh token whose chain has ended at `now`.
-pub async fn sweep_refresh_tokens(store: &dyn SparqlStore, now: SystemTime) -> Result<(), AccountError> {
+pub async fn sweep_refresh_tokens(
+    store: &dyn SparqlStore,
+    now: SystemTime,
+) -> Result<(), AccountError> {
     let cutoff = date_time_literal(now - CHAIN_LIFETIME);
     store
         .update(&format!(
@@ -195,7 +220,10 @@ fn record(token: &str, grant: &RefreshGrant) -> String {
 /// The subject of the record for `token`. The hash keeps the token out of the
 /// store and makes every string a valid subject.
 fn subject(token: &str) -> String {
-    format!("{REFRESH_RECORD_PREFIX}{}", hex::encode(sha2::Sha256::digest(token.as_bytes())))
+    format!(
+        "{REFRESH_RECORD_PREFIX}{}",
+        hex::encode(sha2::Sha256::digest(token.as_bytes()))
+    )
 }
 
 #[cfg(test)]
@@ -225,7 +253,9 @@ mod tests {
         let store = approved_store().await;
         let token = issue_refresh(&store, &grant()).await.unwrap();
         let dump = store
-            .query_solutions(&format!("SELECT ?s ?o WHERE {{ GRAPH <{GRAPH}> {{ ?s ?p ?o }} }}"))
+            .query_solutions(&format!(
+                "SELECT ?s ?o WHERE {{ GRAPH <{GRAPH}> {{ ?s ?p ?o }} }}"
+            ))
             .await
             .unwrap();
         let text = format!("{dump:?}");
@@ -237,31 +267,58 @@ mod tests {
     async fn rotation_replaces_the_token_and_keeps_the_grant() {
         let store = approved_store().await;
         let r1 = issue_refresh(&store, &grant()).await.unwrap();
-        let (g, r2) = redeem_refresh(&store, &r1, t0(), |_| true).await.unwrap().expect("rotates");
+        let (g, r2) = redeem_refresh(&store, &r1, t0(), |_| true)
+            .await
+            .unwrap()
+            .expect("rotates");
         assert_eq!(g, grant_with_chain(&g.chain));
         assert_ne!(r1, r2);
-        assert!(redeem_refresh(&store, &r2, t0(), |_| true).await.unwrap().is_some());
+        assert!(redeem_refresh(&store, &r2, t0(), |_| true)
+            .await
+            .unwrap()
+            .is_some());
     }
 
     fn grant_with_chain(chain: &str) -> RefreshGrant {
-        RefreshGrant { chain: chain.to_owned(), ..grant() }
+        RefreshGrant {
+            chain: chain.to_owned(),
+            ..grant()
+        }
     }
 
     #[tokio::test]
     async fn a_rotated_token_presented_again_ends_the_whole_chain() {
         let store = approved_store().await;
         let r1 = issue_refresh(&store, &grant()).await.unwrap();
-        let (_, r2) = redeem_refresh(&store, &r1, t0(), |_| true).await.unwrap().unwrap();
-        assert!(redeem_refresh(&store, &r1, t0(), |_| true).await.unwrap().is_none());
-        assert!(redeem_refresh(&store, &r2, t0(), |_| true).await.unwrap().is_none(), "the successor went too");
+        let (_, r2) = redeem_refresh(&store, &r1, t0(), |_| true)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(redeem_refresh(&store, &r1, t0(), |_| true)
+            .await
+            .unwrap()
+            .is_none());
+        assert!(
+            redeem_refresh(&store, &r2, t0(), |_| true)
+                .await
+                .unwrap()
+                .is_none(),
+            "the successor went too"
+        );
     }
 
     #[tokio::test]
     async fn a_refused_token_stays_valid() {
         let store = approved_store().await;
         let r1 = issue_refresh(&store, &grant()).await.unwrap();
-        assert!(redeem_refresh(&store, &r1, t0(), |g| g.jkt == "key-b").await.unwrap().is_none());
-        assert!(redeem_refresh(&store, &r1, t0(), |g| g.jkt == "key-a").await.unwrap().is_some());
+        assert!(redeem_refresh(&store, &r1, t0(), |g| g.jkt == "key-b")
+            .await
+            .unwrap()
+            .is_none());
+        assert!(redeem_refresh(&store, &r1, t0(), |g| g.jkt == "key-a")
+            .await
+            .unwrap()
+            .is_some());
     }
 
     #[tokio::test]
@@ -270,10 +327,17 @@ mod tests {
         let mut token = issue_refresh(&store, &grant()).await.unwrap();
         for day in 1..30u64 {
             let at = t0() + Duration::from_secs(day * 24 * 60 * 60);
-            token = redeem_refresh(&store, &token, at, |_| true).await.unwrap().expect("within the chain").1;
+            token = redeem_refresh(&store, &token, at, |_| true)
+                .await
+                .unwrap()
+                .expect("within the chain")
+                .1;
         }
         let day_31 = t0() + Duration::from_secs(31 * 24 * 60 * 60);
-        assert!(redeem_refresh(&store, &token, day_31, |_| true).await.unwrap().is_none());
+        assert!(redeem_refresh(&store, &token, day_31, |_| true)
+            .await
+            .unwrap()
+            .is_none());
     }
 
     #[tokio::test]
@@ -281,17 +345,33 @@ mod tests {
         let store = approved_store().await;
         let r1 = issue_refresh(&store, &grant()).await.unwrap();
         revoke(&store, APP, t0()).await.unwrap();
-        assert!(redeem_refresh(&store, &r1, t0(), |_| true).await.unwrap().is_none());
+        assert!(redeem_refresh(&store, &r1, t0(), |_| true)
+            .await
+            .unwrap()
+            .is_none());
     }
 
     #[tokio::test]
     async fn the_sweep_deletes_ended_chains_only() {
         let store = approved_store().await;
         let old = issue_refresh(&store, &grant()).await.unwrap();
-        let young = issue_refresh(&store, &RefreshGrant::start(APP, "key-a", "openid", t0(), t0() + CHAIN_LIFETIME)).await.unwrap();
-        sweep_refresh_tokens(&store, t0() + CHAIN_LIFETIME).await.unwrap();
+        let young = issue_refresh(
+            &store,
+            &RefreshGrant::start(APP, "key-a", "openid", t0(), t0() + CHAIN_LIFETIME),
+        )
+        .await
+        .unwrap();
+        sweep_refresh_tokens(&store, t0() + CHAIN_LIFETIME)
+            .await
+            .unwrap();
         let at = t0() + CHAIN_LIFETIME;
-        assert!(redeem_refresh(&store, &old, at, |_| true).await.unwrap().is_none());
-        assert!(redeem_refresh(&store, &young, at, |_| true).await.unwrap().is_some());
+        assert!(redeem_refresh(&store, &old, at, |_| true)
+            .await
+            .unwrap()
+            .is_none());
+        assert!(redeem_refresh(&store, &young, at, |_| true)
+            .await
+            .unwrap()
+            .is_some());
     }
 }

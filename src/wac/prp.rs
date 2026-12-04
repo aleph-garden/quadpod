@@ -36,8 +36,7 @@ pub async fn load_chain_acls(
     present: &std::collections::HashSet<String>,
 ) -> Result<std::collections::HashMap<String, Vec<Triple>>, ResourceError> {
     // ACL graph IRI -> the IRI of the resource it governs.
-    let mut governed: std::collections::HashMap<String, String> =
-        std::collections::HashMap::new();
+    let mut governed: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let mut values = String::new();
     for element in chain {
         let acl = element.aux(AuxKind::Acl);
@@ -71,8 +70,12 @@ pub async fn load_chain_acls(
             continue;
         };
         let subject = match s {
-            oxigraph::model::Term::NamedNode(n) => oxigraph::model::NamedOrBlankNode::NamedNode(n.clone()),
-            oxigraph::model::Term::BlankNode(b) => oxigraph::model::NamedOrBlankNode::BlankNode(b.clone()),
+            oxigraph::model::Term::NamedNode(n) => {
+                oxigraph::model::NamedOrBlankNode::NamedNode(n.clone())
+            }
+            oxigraph::model::Term::BlankNode(b) => {
+                oxigraph::model::NamedOrBlankNode::BlankNode(b.clone())
+            }
             _ => continue,
         };
         let (Some(key), oxigraph::model::Term::NamedNode(predicate)) =
@@ -91,11 +94,18 @@ pub async fn load_chain_acls(
 mod tests {
     use super::*;
     use crate::wac::pdp::{ACL_AGENT, ACL_DEFAULT, ACL_MODE, ACL_READ};
-    use crate::{rdf::Format, resource::put_rdf, space::{AuxKind, StorageSpace, Target}, store::OxigraphStore};
+    use crate::{
+        rdf::Format,
+        resource::put_rdf,
+        space::{AuxKind, StorageSpace, Target},
+        store::OxigraphStore,
+    };
 
     const ALICE: &str = "https://alice.example/card#me";
 
-    fn sp() -> StorageSpace { StorageSpace::new("https://pod.toph.so/").unwrap() }
+    fn sp() -> StorageSpace {
+        StorageSpace::new("https://pod.toph.so/").unwrap()
+    }
 
     fn res(path: &str) -> ResourceUrl {
         match sp().resolve(path).unwrap() {
@@ -109,9 +119,19 @@ mod tests {
         let subject = res(subject_path);
         put_rdf(store, &subject, &[]).await.unwrap();
         let aux = subject.aux(AuxKind::Acl);
-        let t: Vec<Triple> = Format::from_content_type("text/turtle").unwrap()
-            .parse(turtle.as_bytes(), aux.graph_iri(), crate::rdf::RdfVersion::Rdf11).unwrap()
-            .quads().iter().cloned().map(Triple::from).collect();
+        let t: Vec<Triple> = Format::from_content_type("text/turtle")
+            .unwrap()
+            .parse(
+                turtle.as_bytes(),
+                aux.graph_iri(),
+                crate::rdf::RdfVersion::Rdf11,
+            )
+            .unwrap()
+            .quads()
+            .iter()
+            .cloned()
+            .map(Triple::from)
+            .collect();
         crate::aux::put(store, &aux, &t).await.unwrap();
     }
 
@@ -121,24 +141,33 @@ mod tests {
     /// exercise `load_chain_acls` rather than a hand-built fixture.
     async fn probe(store: &OxigraphStore, chain: &[ResourceUrl]) -> HashSet<String> {
         let auxes: Vec<_> = chain.iter().map(|r| r.aux(AuxKind::Acl)).collect();
-        let refs: Vec<&dyn crate::space::GraphName> =
-            auxes.iter().map(|a| a as &dyn crate::space::GraphName).collect();
+        let refs: Vec<&dyn crate::space::GraphName> = auxes
+            .iter()
+            .map(|a| a as &dyn crate::space::GraphName)
+            .collect();
         crate::resource::exists_many(store, &refs).await.unwrap()
     }
 
     #[tokio::test]
     async fn load_chain_acls_keys_by_governed_iri() {
         let store = OxigraphStore::in_memory().unwrap();
-        write_acl(&store, "/box/", &format!(
-            "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/box/> ; \
+        write_acl(
+            &store,
+            "/box/",
+            &format!(
+                "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/box/> ; \
              <{ACL_MODE}> <{ACL_READ}> ."
-        )).await;
+            ),
+        )
+        .await;
         let chain = vec![res("/box/item"), res("/box/"), res("/")];
         let present = probe(&store, &chain).await;
 
         let acls = load_chain_acls(&store, &chain, &present).await.unwrap();
         assert_eq!(acls.len(), 1, "only /box/ has an ACL");
-        let triples = acls.get("https://pod.toph.so/box/").expect("keyed by what it governs");
+        let triples = acls
+            .get("https://pod.toph.so/box/")
+            .expect("keyed by what it governs");
         assert!(triples.iter().any(|t| t.predicate.as_str() == ACL_MODE));
     }
 
@@ -154,21 +183,33 @@ mod tests {
         let present = probe(&store, &chain).await;
 
         let acls = load_chain_acls(&store, &chain, &present).await.unwrap();
-        let triples = acls.get("https://pod.toph.so/locked/").expect("an empty ACL is still an ACL");
+        let triples = acls
+            .get("https://pod.toph.so/locked/")
+            .expect("an empty ACL is still an ACL");
         assert!(triples.is_empty());
     }
 
     #[tokio::test]
     async fn two_acls_in_one_chain_both_load() {
         let store = OxigraphStore::in_memory().unwrap();
-        write_acl(&store, "/", &format!(
-            "<#root> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/> ; \
+        write_acl(
+            &store,
+            "/",
+            &format!(
+                "<#root> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/> ; \
              <{ACL_MODE}> <{ACL_READ}> ."
-        )).await;
-        write_acl(&store, "/box/", &format!(
-            "<#box> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/box/> ; \
+            ),
+        )
+        .await;
+        write_acl(
+            &store,
+            "/box/",
+            &format!(
+                "<#box> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/box/> ; \
              <{ACL_MODE}> <{ACL_READ}> ."
-        )).await;
+            ),
+        )
+        .await;
         let chain = vec![res("/box/item"), res("/box/"), res("/")];
         let present = probe(&store, &chain).await;
 
@@ -182,7 +223,9 @@ mod tests {
     async fn a_chain_with_no_acls_loads_nothing() {
         let store = OxigraphStore::in_memory().unwrap();
         let chain = vec![res("/foo")];
-        let acls = load_chain_acls(&store, &chain, &HashSet::new()).await.unwrap();
+        let acls = load_chain_acls(&store, &chain, &HashSet::new())
+            .await
+            .unwrap();
         assert!(acls.is_empty());
     }
 }

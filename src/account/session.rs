@@ -72,7 +72,10 @@ pub async fn create_session(
     user_agent: &str,
     now: SystemTime,
 ) -> Result<NewSession, AccountError> {
-    let new = NewSession { id: super::random_token(), csrf: super::random_token() };
+    let new = NewSession {
+        id: super::random_token(),
+        csrf: super::random_token(),
+    };
     let subject = subject(&hash(&new.id));
     let at = date_time_literal(now);
     let user_agent = string_literal(user_agent);
@@ -113,7 +116,9 @@ pub async fn session(
     };
     let text = |var: &str| match s.get(var) {
         Some(Term::Literal(l)) => Ok(l.value().to_owned()),
-        other => Err(AccountError::Malformed(format!("session {var} is not a literal: {other:?}"))),
+        other => Err(AccountError::Malformed(format!(
+            "session {var} is not a literal: {other:?}"
+        ))),
     };
     let time = |var: &str| {
         parse_date_time(&text(var)?)
@@ -136,17 +141,27 @@ pub async fn session(
             ))
             .await?;
     }
-    Ok(Some(SignedIn { webid: owner.clone(), signed_in_at, session_id_hash, csrf: text("csrf")? }))
+    Ok(Some(SignedIn {
+        webid: owner.clone(),
+        signed_in_at,
+        session_id_hash,
+        csrf: text("csrf")?,
+    }))
 }
 
 /// Delete the session record named by `session_id_hash`, a
 /// [`SignedIn::session_id_hash`]. Deleting a record that does not exist
 /// changes nothing. Refused with [`AccountError::Malformed`] for a value
 /// that is no SHA-256 hex digest.
-pub async fn end_session(store: &dyn SparqlStore, session_id_hash: &str) -> Result<(), AccountError> {
+pub async fn end_session(
+    store: &dyn SparqlStore,
+    session_id_hash: &str,
+) -> Result<(), AccountError> {
     // The hash is interpolated into an IRI, so its alphabet is checked here.
     let is_digest = session_id_hash.len() == 64
-        && session_id_hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        && session_id_hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
     if !is_digest {
         return Err(AccountError::Malformed("not a session ID hash".into()));
     }
@@ -167,7 +182,10 @@ pub struct SessionRecord {
 }
 
 /// Every session that has not expired at `now`, newest sign-in first.
-pub async fn sessions(store: &dyn SparqlStore, now: SystemTime) -> Result<Vec<SessionRecord>, AccountError> {
+pub async fn sessions(
+    store: &dyn SparqlStore,
+    now: SystemTime,
+) -> Result<Vec<SessionRecord>, AccountError> {
     let idle = date_time_literal(now - IDLE);
     let absolute = date_time_literal(now - ABSOLUTE);
     let solutions = store
@@ -184,10 +202,15 @@ pub async fn sessions(store: &dyn SparqlStore, now: SystemTime) -> Result<Vec<Se
         .map(|s| {
             let text = |var: &str| match s.get(var) {
                 Some(Term::Literal(l)) => Ok(l.value().to_owned()),
-                other => Err(AccountError::Malformed(format!("session {var} is not a literal: {other:?}"))),
+                other => Err(AccountError::Malformed(format!(
+                    "session {var} is not a literal: {other:?}"
+                ))),
             };
             let session_id_hash = match s.get("s") {
-                Some(Term::NamedNode(n)) => n.as_str().strip_prefix(SESSION_RECORD_PREFIX).map(str::to_owned),
+                Some(Term::NamedNode(n)) => n
+                    .as_str()
+                    .strip_prefix(SESSION_RECORD_PREFIX)
+                    .map(str::to_owned),
                 _ => None,
             }
             .ok_or_else(|| AccountError::Malformed("session record has no ID hash".into()))?;
@@ -219,7 +242,9 @@ pub async fn sweep_sessions(store: &dyn SparqlStore, now: SystemTime) -> Result<
 
 async fn delete(store: &dyn SparqlStore, subject: &str) -> Result<(), AccountError> {
     store
-        .update(&format!("DELETE WHERE {{ GRAPH <{GRAPH}> {{ <{subject}> ?p ?o }} }}"))
+        .update(&format!(
+            "DELETE WHERE {{ GRAPH <{GRAPH}> {{ <{subject}> ?p ?o }} }}"
+        ))
         .await?;
     Ok(())
 }
@@ -238,24 +263,40 @@ pub(super) fn string_literal(value: &str) -> sparql::Literal {
 }
 
 pub(super) fn date_time_literal(t: SystemTime) -> sparql::Literal {
-    sparql::Literal::new(&oxigraph::model::Literal::new_typed_literal(date_time(t), xsd::DATE_TIME))
+    sparql::Literal::new(&oxigraph::model::Literal::new_typed_literal(
+        date_time(t),
+        xsd::DATE_TIME,
+    ))
 }
 
 /// `t` as an `xsd:dateTime` in UTC, to the second: `YYYY-MM-DDTHH:MM:SSZ`.
 /// A time before 1970 renders as 1970-01-01T00:00:00Z; the pod never stores
 /// one.
 fn date_time(t: SystemTime) -> String {
-    let secs = t.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs();
+    let secs = t
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
     let (days, rest) = ((secs / 86_400) as i64, secs % 86_400);
     let (y, m, d) = civil_from_days(days);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rest / 3600, rest / 60 % 60, rest % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rest / 3600,
+        rest / 60 % 60,
+        rest % 60
+    )
 }
 
 /// The inverse of [`date_time`]; `None` for any other form.
 pub(super) fn parse_date_time(s: &str) -> Option<SystemTime> {
     let b = s.as_bytes();
     let shape_ok = b.len() == 20
-        && b[4] == b'-' && b[7] == b'-' && b[10] == b'T' && b[13] == b':' && b[16] == b':' && b[19] == b'Z';
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b[10] == b'T'
+        && b[13] == b':'
+        && b[16] == b':'
+        && b[19] == b'Z';
     if !shape_ok {
         return None;
     }
@@ -349,7 +390,10 @@ mod tests {
     async fn a_session_is_fresh_for_ten_minutes_after_its_sign_in() {
         let store = OxigraphStore::in_memory().unwrap();
         let new = create_session(&store, "ua", t0()).await.unwrap();
-        let s = session(&store, &new.id, &owner(), t0()).await.unwrap().unwrap();
+        let s = session(&store, &new.id, &owner(), t0())
+            .await
+            .unwrap()
+            .unwrap();
         assert!(s.is_fresh(t0() + Duration::from_secs(10 * 60)));
         assert!(!s.is_fresh(t0() + Duration::from_secs(10 * 60 + 1)));
     }
@@ -359,12 +403,18 @@ mod tests {
         let store = OxigraphStore::in_memory().unwrap();
         let new = create_session(&store, "Firefox", t0()).await.unwrap();
         assert_eq!(new.id.len(), 43);
-        let s = session(&store, &new.id, &owner(), t0()).await.unwrap().expect("signed in");
+        let s = session(&store, &new.id, &owner(), t0())
+            .await
+            .unwrap()
+            .expect("signed in");
         assert_eq!(s.webid.as_str(), OWNER);
         assert_eq!(s.signed_in_at, t0());
         assert_eq!(s.csrf, new.csrf);
         assert_ne!(s.csrf, new.id);
-        assert!(session(&store, "not-a-session", &owner(), t0()).await.unwrap().is_none());
+        assert!(session(&store, "not-a-session", &owner(), t0())
+            .await
+            .unwrap()
+            .is_none());
     }
 
     #[tokio::test]
@@ -373,10 +423,16 @@ mod tests {
         let new = create_session(&store, "Firefox", t0()).await.unwrap();
         let dump = format!(
             "{:?}",
-            store.query_solutions("SELECT ?g ?s ?p ?o WHERE { GRAPH ?g { ?s ?p ?o } }").await.unwrap()
+            store
+                .query_solutions("SELECT ?g ?s ?p ?o WHERE { GRAPH ?g { ?s ?p ?o } }")
+                .await
+                .unwrap()
         );
         assert!(!dump.contains(&new.id), "the session ID reached the store");
-        let s = session(&store, &new.id, &owner(), t0()).await.unwrap().unwrap();
+        let s = session(&store, &new.id, &owner(), t0())
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(s.session_id_hash.len(), 64);
         assert!(dump.contains(&s.session_id_hash), "{dump}");
         assert!(dump.contains("Firefox"), "{dump}");
@@ -386,9 +442,15 @@ mod tests {
     async fn a_session_idle_for_more_than_seven_days_ends_and_its_record_goes() {
         let store = OxigraphStore::in_memory().unwrap();
         let new = create_session(&store, "ua", t0()).await.unwrap();
-        assert!(session(&store, &new.id, &owner(), t0() + 7 * DAY).await.unwrap().is_some());
+        assert!(session(&store, &new.id, &owner(), t0() + 7 * DAY)
+            .await
+            .unwrap()
+            .is_some());
         let later = t0() + 14 * DAY + Duration::from_secs(1);
-        assert!(session(&store, &new.id, &owner(), later).await.unwrap().is_none());
+        assert!(session(&store, &new.id, &owner(), later)
+            .await
+            .unwrap()
+            .is_none());
         assert_eq!(records(&store).await, 0);
     }
 
@@ -397,10 +459,19 @@ mod tests {
         let store = OxigraphStore::in_memory().unwrap();
         let new = create_session(&store, "ua", t0()).await.unwrap();
         for day in 1..=30 {
-            assert!(session(&store, &new.id, &owner(), t0() + day * DAY).await.unwrap().is_some(), "day {day}");
+            assert!(
+                session(&store, &new.id, &owner(), t0() + day * DAY)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "day {day}"
+            );
         }
         let after = t0() + 30 * DAY + Duration::from_secs(1);
-        assert!(session(&store, &new.id, &owner(), after).await.unwrap().is_none());
+        assert!(session(&store, &new.id, &owner(), after)
+            .await
+            .unwrap()
+            .is_none());
         assert_eq!(records(&store).await, 0);
     }
 
@@ -409,10 +480,24 @@ mod tests {
         let store = OxigraphStore::in_memory().unwrap();
         let new = create_session(&store, "ua", t0()).await.unwrap();
         let first = last_use(&store).await;
-        session(&store, &new.id, &owner(), t0() + Duration::from_secs(59)).await.unwrap().unwrap();
-        assert_eq!(last_use(&store).await, first, "a lookup within the minute wrote last use");
-        session(&store, &new.id, &owner(), t0() + Duration::from_secs(60)).await.unwrap().unwrap();
-        assert!(last_use(&store).await.contains("08:01:00"), "{}", last_use(&store).await);
+        session(&store, &new.id, &owner(), t0() + Duration::from_secs(59))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            last_use(&store).await,
+            first,
+            "a lookup within the minute wrote last use"
+        );
+        session(&store, &new.id, &owner(), t0() + Duration::from_secs(60))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            last_use(&store).await.contains("08:01:00"),
+            "{}",
+            last_use(&store).await
+        );
     }
 
     #[tokio::test]
@@ -420,21 +505,39 @@ mod tests {
         let store = OxigraphStore::in_memory().unwrap();
         let new = create_session(&store, "ua", t0()).await.unwrap();
         let other = create_session(&store, "ua", t0()).await.unwrap();
-        let s = session(&store, &new.id, &owner(), t0()).await.unwrap().unwrap();
+        let s = session(&store, &new.id, &owner(), t0())
+            .await
+            .unwrap()
+            .unwrap();
         end_session(&store, &s.session_id_hash).await.unwrap();
-        assert!(session(&store, &new.id, &owner(), t0()).await.unwrap().is_none());
-        assert!(session(&store, &other.id, &owner(), t0()).await.unwrap().is_some());
-        assert!(end_session(&store, "<urn:x> ?p ?o } } ; DROP ALL ; #").await.is_err());
+        assert!(session(&store, &new.id, &owner(), t0())
+            .await
+            .unwrap()
+            .is_none());
+        assert!(session(&store, &other.id, &owner(), t0())
+            .await
+            .unwrap()
+            .is_some());
+        assert!(end_session(&store, "<urn:x> ?p ?o } } ; DROP ALL ; #")
+            .await
+            .is_err());
     }
 
     #[tokio::test]
     async fn the_session_list_shows_each_live_session_newest_sign_in_first() {
         let store = OxigraphStore::in_memory().unwrap();
         let expired = create_session(&store, "Old", t0()).await.unwrap();
-        let laptop = create_session(&store, "Laptop", t0() + 6 * DAY).await.unwrap();
-        let phone = create_session(&store, "Phone", t0() + 7 * DAY).await.unwrap();
+        let laptop = create_session(&store, "Laptop", t0() + 6 * DAY)
+            .await
+            .unwrap();
+        let phone = create_session(&store, "Phone", t0() + 7 * DAY)
+            .await
+            .unwrap();
         let now = t0() + 7 * DAY + Duration::from_secs(1);
-        session(&store, &laptop.id, &owner(), now).await.unwrap().unwrap();
+        session(&store, &laptop.id, &owner(), now)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(
             sessions(&store, now).await.unwrap(),
             [
@@ -463,7 +566,10 @@ mod tests {
         let idle = create_session(&store, "ua", t0() + 22 * DAY).await.unwrap();
         let fresh = create_session(&store, "ua", t0() + 29 * DAY).await.unwrap();
         for day in [6, 12, 18, 24, 29] {
-            session(&store, &old.id, &owner(), t0() + day * DAY).await.unwrap().unwrap();
+            session(&store, &old.id, &owner(), t0() + day * DAY)
+                .await
+                .unwrap()
+                .unwrap();
         }
         sweep_sessions(&store, t0() + 29 * DAY).await.unwrap();
         assert_eq!(records(&store).await, 3, "the sweep deleted a live session");
@@ -471,8 +577,14 @@ mod tests {
         // day 29, and `idle` was last used nine days before.
         sweep_sessions(&store, t0() + 31 * DAY).await.unwrap();
         assert_eq!(records(&store).await, 1);
-        assert!(session(&store, &fresh.id, &owner(), t0() + 31 * DAY).await.unwrap().is_some());
-        assert!(session(&store, &idle.id, &owner(), t0() + 22 * DAY).await.unwrap().is_none());
+        assert!(session(&store, &fresh.id, &owner(), t0() + 31 * DAY)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(session(&store, &idle.id, &owner(), t0() + 22 * DAY)
+            .await
+            .unwrap()
+            .is_none());
     }
 
     #[tokio::test]
@@ -483,7 +595,10 @@ mod tests {
             create_session(&store, "ua", t0()).await.unwrap()
         };
         let store = OxigraphStore::open(&dir).unwrap();
-        assert!(session(&store, &new.id, &owner(), t0() + DAY).await.unwrap().is_some());
+        assert!(session(&store, &new.id, &owner(), t0() + DAY)
+            .await
+            .unwrap()
+            .is_some());
         drop(store);
         std::fs::remove_dir_all(&dir).ok();
     }

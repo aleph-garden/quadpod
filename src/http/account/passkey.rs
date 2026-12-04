@@ -17,10 +17,15 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
-use axum::{extract::State, http::{HeaderMap, HeaderValue, StatusCode, header},
-    response::{IntoResponse, Response}};
-use webauthn_rs::prelude::{PasskeyAuthentication, PasskeyRegistration, PublicKeyCredential,
-    RegisterPublicKeyCredential, Url, Uuid};
+use axum::{
+    extract::State,
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+};
+use webauthn_rs::prelude::{
+    PasskeyAuthentication, PasskeyRegistration, PublicKeyCredential, RegisterPublicKeyCredential,
+    Url, Uuid,
+};
 use webauthn_rs::{Webauthn, WebauthnBuilder};
 
 use super::{csrf, AppState, Peer};
@@ -48,7 +53,11 @@ pub(super) fn relying_party(base: &str) -> Option<Webauthn> {
     let built = Url::parse(base).ok().and_then(|url| {
         let host = url.domain()?.to_owned();
         let origin = Url::parse(&url.origin().ascii_serialization()).ok()?;
-        WebauthnBuilder::new(&host, &origin).ok()?.rp_name(&host).build().ok()
+        WebauthnBuilder::new(&host, &origin)
+            .ok()?
+            .rp_name(&host)
+            .build()
+            .ok()
     });
     if built.is_none() {
         tracing::warn!("passkeys are off: the host of {base} is no domain name");
@@ -63,7 +72,10 @@ enum Ceremony {
     Authentication(PasskeyAuthentication),
     /// A registration on the account page, which only the session with
     /// the ID hash `session` finishes.
-    AddPasskey { state: PasskeyRegistration, session: String },
+    AddPasskey {
+        state: PasskeyRegistration,
+        session: String,
+    },
 }
 
 /// The ceremonies in progress, by ID, with the instant each expires.
@@ -82,7 +94,10 @@ impl Ceremonies {
     /// under. Drops every expired state first.
     fn start(&self, ceremony: Ceremony, now: SystemTime) -> String {
         let id = account::random_token();
-        let mut states = self.states.lock().expect("nothing panics holding this lock");
+        let mut states = self
+            .states
+            .lock()
+            .expect("nothing panics holding this lock");
         states.retain(|_, (_, expires)| *expires > now);
         states.insert(id.clone(), (ceremony, now + CHALLENGE_LIFETIME));
         id
@@ -91,7 +106,10 @@ impl Ceremonies {
     /// Take the state kept under `id` out of the map. `None` when there is
     /// none or it has expired at `now`.
     fn take(&self, id: Option<&str>, now: SystemTime) -> Option<Ceremony> {
-        let mut states = self.states.lock().expect("nothing panics holding this lock");
+        let mut states = self
+            .states
+            .lock()
+            .expect("nothing panics holding this lock");
         let (ceremony, expires) = states.remove(id?)?;
         (expires > now).then_some(ceremony)
     }
@@ -118,7 +136,11 @@ fn take(st: &AppState, headers: &HeaderMap) -> Option<Ceremony> {
 
 /// `/.account/passkey.js`.
 pub(super) async fn script() -> Response {
-    ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], SCRIPT).into_response()
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        SCRIPT,
+    )
+        .into_response()
 }
 
 #[derive(serde::Deserialize)]
@@ -142,7 +164,10 @@ pub(super) async fn setup_options(
     let owner = st.account.owner.as_str();
     match webauthn.start_passkey_registration(USER_HANDLE, owner, owner, None) {
         Ok((challenge, state)) => {
-            let id = st.account.ceremonies.start(Ceremony::Registration(state), now);
+            let id = st
+                .account
+                .ceremonies
+                .start(Ceremony::Registration(state), now);
             options(&challenge, &id)
         }
         Err(e) => crate::http::internal_error(&e),
@@ -170,20 +195,41 @@ pub(super) async fn setup_passkey(
     };
     let label = form.label.trim();
     if label.is_empty() {
-        return super::setup_form(&st, StatusCode::UNPROCESSABLE_ENTITY, &form.token, Some("Name the passkey."));
+        return super::setup_form(
+            &st,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &form.token,
+            Some("Name the passkey."),
+        );
     }
     let verified = match take(&st, &headers) {
-        Some(Ceremony::Registration(state)) => serde_json::from_str::<RegisterPublicKeyCredential>(&form.credential)
-            .ok()
-            .and_then(|credential| webauthn.finish_passkey_registration(&credential, &state).ok()),
+        Some(Ceremony::Registration(state)) => {
+            serde_json::from_str::<RegisterPublicKeyCredential>(&form.credential)
+                .ok()
+                .and_then(|credential| {
+                    webauthn
+                        .finish_passkey_registration(&credential, &state)
+                        .ok()
+                })
+        }
         _ => None,
     };
     let Some(passkey) = verified else {
         let message = "The passkey registration failed. Try again.";
-        return super::setup_form(&st, StatusCode::UNPROCESSABLE_ENTITY, &form.token, Some(message));
+        return super::setup_form(
+            &st,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &form.token,
+            Some(message),
+        );
     };
     let now = st.account.now();
-    match st.account.setup.complete_with_passkey(st.store.as_ref(), &form.token, label, &passkey, now).await {
+    match st
+        .account
+        .setup
+        .complete_with_passkey(st.store.as_ref(), &form.token, label, &passkey, now)
+        .await
+    {
         Ok(()) => super::sign_in(&st, &headers, now, &super::on_pod(&st, "/.account/")).await,
         Err(SetupError::Refused(refusal)) => super::setup_refusal(refusal),
         Err(e) => crate::http::internal_error(&e),
@@ -208,7 +254,10 @@ pub(super) async fn login_options(
     }
     match webauthn.start_passkey_authentication(&passkeys) {
         Ok((challenge, state)) => {
-            let id = st.account.ceremonies.start(Ceremony::Authentication(state), st.account.now());
+            let id = st
+                .account
+                .ceremonies
+                .start(Ceremony::Authentication(state), st.account.now());
             options(&challenge, &id)
         }
         Err(e) => crate::http::internal_error(&e),
@@ -242,22 +291,40 @@ pub(super) async fn login_passkey(
         return super::throttled(&st, &headers, target, wait).await;
     }
     let verified = match take(&st, &headers) {
-        Some(Ceremony::Authentication(state)) => serde_json::from_str::<PublicKeyCredential>(&form.credential)
-            .ok()
-            .and_then(|credential| webauthn.finish_passkey_authentication(&credential, &state).ok()),
+        Some(Ceremony::Authentication(state)) => {
+            serde_json::from_str::<PublicKeyCredential>(&form.credential)
+                .ok()
+                .and_then(|credential| {
+                    webauthn
+                        .finish_passkey_authentication(&credential, &state)
+                        .ok()
+                })
+        }
         _ => None,
     };
     let Some(result) = verified else {
-        return super::login_form(&st, &headers, StatusCode::FORBIDDEN, target, Some(super::SIGN_IN_FAILED)).await;
+        return super::login_form(
+            &st,
+            &headers,
+            StatusCode::FORBIDDEN,
+            target,
+            Some(super::SIGN_IN_FAILED),
+        )
+        .await;
     };
     st.account.throttle.succeeded(peer);
     let records = match account::passkeys(st.store.as_ref()).await {
         Ok(records) => records,
         Err(e) => return crate::http::internal_error(&e),
     };
-    for mut record in records.into_iter().filter(|r| r.passkey.cred_id() == result.cred_id()) {
+    for mut record in records
+        .into_iter()
+        .filter(|r| r.passkey.cred_id() == result.cred_id())
+    {
         if record.passkey.update_credential(&result) == Some(true) {
-            if let Err(e) = account::update_passkey(st.store.as_ref(), record.id, &record.passkey).await {
+            if let Err(e) =
+                account::update_passkey(st.store.as_ref(), record.id, &record.passkey).await
+            {
                 return crate::http::internal_error(&e);
             }
         }
@@ -282,13 +349,19 @@ pub(super) async fn add_options(
         Err(res) => return res,
     };
     let exclude: Vec<_> = match account::passkeys(st.store.as_ref()).await {
-        Ok(records) => records.iter().map(|r| r.passkey.cred_id().clone()).collect(),
+        Ok(records) => records
+            .iter()
+            .map(|r| r.passkey.cred_id().clone())
+            .collect(),
         Err(e) => return crate::http::internal_error(&e),
     };
     let owner = st.account.owner.as_str();
     match webauthn.start_passkey_registration(USER_HANDLE, owner, owner, Some(exclude)) {
         Ok((challenge, state)) => {
-            let ceremony = Ceremony::AddPasskey { state, session: s.session_id_hash };
+            let ceremony = Ceremony::AddPasskey {
+                state,
+                session: s.session_id_hash,
+            };
             let id = st.account.ceremonies.start(ceremony, st.account.now());
             options(&challenge, &id)
         }
@@ -319,13 +392,23 @@ pub(super) async fn add_passkey(
     };
     let label = form.label.trim();
     if label.is_empty() {
-        return super::account_page(&st, &s, StatusCode::UNPROCESSABLE_ENTITY, Some("Name the passkey.")).await;
+        return super::account_page(
+            &st,
+            &s,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("Name the passkey."),
+        )
+        .await;
     }
     let verified = match take(&st, &headers) {
         Some(Ceremony::AddPasskey { state, session }) if session == s.session_id_hash => {
             serde_json::from_str::<RegisterPublicKeyCredential>(&form.credential)
                 .ok()
-                .and_then(|credential| webauthn.finish_passkey_registration(&credential, &state).ok())
+                .and_then(|credential| {
+                    webauthn
+                        .finish_passkey_registration(&credential, &state)
+                        .ok()
+                })
         }
         _ => None,
     };

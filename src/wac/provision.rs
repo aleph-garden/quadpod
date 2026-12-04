@@ -83,7 +83,11 @@ pub async fn provision_root_acl(
         // RDF 1.1, because this pod authors the string: the root ACL is not
         // client data, and an edit to it should not be able to introduce 1.2
         // without the declaration the wire path would have required.
-        .parse(turtle.as_bytes(), acl.graph_iri(), crate::rdf::RdfVersion::Rdf11)?;
+        .parse(
+            turtle.as_bytes(),
+            acl.graph_iri(),
+            crate::rdf::RdfVersion::Rdf11,
+        )?;
     let triples: Vec<Triple> = dataset.quads().iter().cloned().map(Triple::from).collect();
 
     match aux::put(store, &acl, &triples).await {
@@ -112,21 +116,29 @@ mod tests {
 
     const OWNER: &str = "https://alice.example/card#me";
 
-    fn owner() -> NamedNode { NamedNode::new(OWNER).unwrap() }
+    fn owner() -> NamedNode {
+        NamedNode::new(OWNER).unwrap()
+    }
 
-    fn sp() -> StorageSpace { StorageSpace::new("https://pod.toph.so/").unwrap() }
+    fn sp() -> StorageSpace {
+        StorageSpace::new("https://pod.toph.so/").unwrap()
+    }
 
     /// Probe a guard for `path` as `agent`, panicking on a store failure,
     /// these tests read `provision_root_acl`'s effect through the same
     /// enforcement point a request would.
     async fn guard_for<'a>(store: &'a OxigraphStore, agent: Agent, path: &str) -> Guard<'a> {
-        Guard::probe(store, agent, sp().resolve(path).unwrap()).await.expect("probe")
+        Guard::probe(store, agent, sp().resolve(path).unwrap())
+            .await
+            .expect("probe")
     }
 
     #[tokio::test]
     async fn provisioned_root_acl_grants_the_owner_full_control() {
         let store = OxigraphStore::in_memory().unwrap();
-        provision_root_acl(&store, &sp(), &owner(), false).await.unwrap();
+        provision_root_acl(&store, &sp(), &owner(), false)
+            .await
+            .unwrap();
 
         let g = guard_for(&store, Agent::WebId(OWNER.to_string()), "/").await;
         assert!(g.authorize(Mode::Read).is_ok());
@@ -140,7 +152,9 @@ mod tests {
     #[tokio::test]
     async fn provisioned_root_acl_is_inherited_by_descendants() {
         let store = OxigraphStore::in_memory().unwrap();
-        provision_root_acl(&store, &sp(), &owner(), false).await.unwrap();
+        provision_root_acl(&store, &sp(), &owner(), false)
+            .await
+            .unwrap();
 
         let g = guard_for(&store, Agent::WebId(OWNER.to_string()), "/a/b/c").await;
         assert!(g.authorize(Mode::Write).is_ok());
@@ -149,7 +163,9 @@ mod tests {
     #[tokio::test]
     async fn nobody_else_gets_anything_from_the_default_root_acl() {
         let store = OxigraphStore::in_memory().unwrap();
-        provision_root_acl(&store, &sp(), &owner(), false).await.unwrap();
+        provision_root_acl(&store, &sp(), &owner(), false)
+            .await
+            .unwrap();
 
         let stranger = Agent::WebId("https://bob.example/card#me".to_string());
         let g = guard_for(&store, stranger, "/foo").await;
@@ -169,20 +185,35 @@ mod tests {
     #[tokio::test]
     async fn existing_root_acl_is_never_overwritten() {
         let store = OxigraphStore::in_memory().unwrap();
-        provision_root_acl(&store, &sp(), &owner(), false).await.unwrap();
+        provision_root_acl(&store, &sp(), &owner(), false)
+            .await
+            .unwrap();
         // simulate the owner editing their ACL: grant the public read
-        let g = sp().root().as_resource().aux(AuxKind::Acl).graph_iri().to_string();
-        store.update(&format!(
-            "INSERT DATA {{ GRAPH <{g}> {{ <{g}#public> \
+        let g = sp()
+            .root()
+            .as_resource()
+            .aux(AuxKind::Acl)
+            .graph_iri()
+            .to_string();
+        store
+            .update(&format!(
+                "INSERT DATA {{ GRAPH <{g}> {{ <{g}#public> \
              <{ACL_AGENT_CLASS}> <{FOAF_AGENT}> ; \
              <{ACL_DEFAULT}> <https://pod.toph.so/> ; \
              <{ACL_MODE}> <{ACL_READ}> }} }}"
-        )).await.unwrap();
+            ))
+            .await
+            .unwrap();
 
-        provision_root_acl(&store, &sp(), &owner(), false).await.unwrap(); // restart
+        provision_root_acl(&store, &sp(), &owner(), false)
+            .await
+            .unwrap(); // restart
 
         let g = guard_for(&store, Agent::Public, "/foo").await;
-        assert!(g.authorize(Mode::Read).is_ok(), "the owner's edit must survive re-provisioning");
+        assert!(
+            g.authorize(Mode::Read).is_ok(),
+            "the owner's edit must survive re-provisioning"
+        );
     }
 
     // Finding 1b. The scenario the flag exists for: an emptied root ACL
@@ -193,28 +224,54 @@ mod tests {
     #[tokio::test]
     async fn reset_flag_overwrites_an_emptied_root_acl() {
         let store = OxigraphStore::in_memory().unwrap();
-        provision_root_acl(&store, &sp(), &owner(), false).await.unwrap();
+        provision_root_acl(&store, &sp(), &owner(), false)
+            .await
+            .unwrap();
         // simulate an emptied root ACL: DELETE WHERE with no restriction on
         // the subject removes every triple but leaves the presence marker
         // (and thus `exists`) untouched, exactly as `aux::put` with an empty
         // body does over HTTP.
-        let g = sp().root().as_resource().aux(AuxKind::Acl).graph_iri().to_string();
-        store.update(&format!("DELETE WHERE {{ GRAPH <{g}> {{ ?s ?p ?o }} }}")).await.unwrap();
+        let g = sp()
+            .root()
+            .as_resource()
+            .aux(AuxKind::Acl)
+            .graph_iri()
+            .to_string();
+        store
+            .update(&format!("DELETE WHERE {{ GRAPH <{g}> {{ ?s ?p ?o }} }}"))
+            .await
+            .unwrap();
 
         // Without the flag, the owner stays locked out: this is the bug the
         // flag exists to escape, pinned here so the counterweight below means
         // something.
-        provision_root_acl(&store, &sp(), &owner(), false).await.unwrap(); // restart, no flag
+        provision_root_acl(&store, &sp(), &owner(), false)
+            .await
+            .unwrap(); // restart, no flag
         let agent = Agent::WebId(OWNER.to_string());
         let g = guard_for(&store, agent.clone(), "/").await;
-        assert!(g.authorize(Mode::Control).is_err(), "an emptied ACL must stay empty without the flag");
+        assert!(
+            g.authorize(Mode::Control).is_err(),
+            "an emptied ACL must stay empty without the flag"
+        );
 
-        provision_root_acl(&store, &sp(), &owner(), true).await.unwrap(); // restart --reset-root-acl
+        provision_root_acl(&store, &sp(), &owner(), true)
+            .await
+            .unwrap(); // restart --reset-root-acl
 
         let g = guard_for(&store, agent, "/").await;
-        assert!(g.authorize(Mode::Read).is_ok(), "the flag must restore the owner's Read");
-        assert!(g.authorize(Mode::Write).is_ok(), "the flag must restore the owner's Write");
-        assert!(g.authorize(Mode::Control).is_ok(), "the flag must restore the owner's Control");
+        assert!(
+            g.authorize(Mode::Read).is_ok(),
+            "the flag must restore the owner's Read"
+        );
+        assert!(
+            g.authorize(Mode::Write).is_ok(),
+            "the flag must restore the owner's Write"
+        );
+        assert!(
+            g.authorize(Mode::Control).is_ok(),
+            "the flag must restore the owner's Control"
+        );
     }
 
     // The existence guard is what makes ownership transfer and deliberate
@@ -224,23 +281,41 @@ mod tests {
     #[tokio::test]
     async fn provisioning_does_not_resurrect_a_removed_owner_rule() {
         let store = OxigraphStore::in_memory().unwrap();
-        provision_root_acl(&store, &sp(), &owner(), false).await.unwrap();
-        let g = sp().root().as_resource().aux(AuxKind::Acl).graph_iri().to_string();
+        provision_root_acl(&store, &sp(), &owner(), false)
+            .await
+            .unwrap();
+        let g = sp()
+            .root()
+            .as_resource()
+            .aux(AuxKind::Acl)
+            .graph_iri()
+            .to_string();
         // the owner hands control to a successor, then removes their own rule
-        store.update(&format!(
-            "INSERT DATA {{ GRAPH <{g}> {{ <{g}#successor> \
+        store
+            .update(&format!(
+                "INSERT DATA {{ GRAPH <{g}> {{ <{g}#successor> \
              <{ACL_AGENT}> <https://carol.example/card#me> ; \
              <{ACL_DEFAULT}> <https://pod.toph.so/> ; \
              <{ACL_MODE}> <{ACL_CONTROL}> }} }}"
-        )).await.unwrap();
-        store.update(&format!(
-            "DELETE WHERE {{ GRAPH <{g}> {{ <{g}#owner> ?p ?o }} }}"
-        )).await.unwrap();
+            ))
+            .await
+            .unwrap();
+        store
+            .update(&format!(
+                "DELETE WHERE {{ GRAPH <{g}> {{ <{g}#owner> ?p ?o }} }}"
+            ))
+            .await
+            .unwrap();
 
-        provision_root_acl(&store, &sp(), &owner(), false).await.unwrap(); // restart
+        provision_root_acl(&store, &sp(), &owner(), false)
+            .await
+            .unwrap(); // restart
 
         let g = guard_for(&store, Agent::WebId(OWNER.to_string()), "/").await;
-        assert!(g.authorize(Mode::Control).is_err(), "a removed owner rule must not be re-provisioned");
+        assert!(
+            g.authorize(Mode::Control).is_err(),
+            "a removed owner rule must not be re-provisioned"
+        );
         assert!(g.authorize(Mode::Read).is_err());
         assert!(g.authorize(Mode::Write).is_err());
     }

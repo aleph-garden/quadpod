@@ -15,7 +15,10 @@ impl Page {
     /// character references the pages write decoded, as a browser submits it.
     pub(super) fn field(&self, name: &str) -> String {
         let marker = format!(r#"name="{name}" value=""#);
-        let at = self.body.find(&marker).unwrap_or_else(|| panic!("no field {name} in:\n{}", self.body));
+        let at = self
+            .body
+            .find(&marker)
+            .unwrap_or_else(|| panic!("no field {name} in:\n{}", self.body));
         let rest = &self.body[at + marker.len()..];
         rest[..rest.find('"').unwrap()]
             .replace("&quot;", "\"")
@@ -27,7 +30,11 @@ impl Page {
 
     /// The `Location` header.
     pub(super) fn location(&self) -> &str {
-        self.headers.get(header::LOCATION).expect("a redirect").to_str().unwrap()
+        self.headers
+            .get(header::LOCATION)
+            .expect("a redirect")
+            .to_str()
+            .unwrap()
     }
 
     /// The `Set-Cookie` header that sets `name`.
@@ -48,16 +55,26 @@ pub(super) struct Browser {
 
 impl Browser {
     pub(super) fn new(f: &Fixture) -> Self {
-        Self { app: f.app.clone(), jar: Vec::new(), peer: None }
+        Self {
+            app: f.app.clone(),
+            jar: Vec::new(),
+            peer: None,
+        }
     }
 
     /// A browser whose requests arrive from `peer`, an `ip:port`.
     pub(super) fn from(f: &Fixture, peer: &str) -> Self {
-        Self { peer: Some(peer.parse().unwrap()), ..Self::new(f) }
+        Self {
+            peer: Some(peer.parse().unwrap()),
+            ..Self::new(f)
+        }
     }
 
     pub(super) fn cookie(&self, name: &str) -> Option<&str> {
-        self.jar.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+        self.jar
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
     }
 
     /// Put `name=value` into the jar, as a page on the pod's origin could.
@@ -73,7 +90,9 @@ impl Browser {
 
     /// A form POST of `fields`, URL-encoded.
     pub(super) async fn post(&mut self, uri: &str, fields: &[(&str, &str)]) -> Page {
-        let body = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(fields).finish();
+        let body = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(fields)
+            .finish();
         let req = self
             .request("POST", uri)
             .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
@@ -83,7 +102,10 @@ impl Browser {
     }
 
     fn request(&self, method: &str, uri: &str) -> axum::http::request::Builder {
-        let mut b = Request::builder().method(method).uri(uri).header(header::USER_AGENT, "TestBrowser/1");
+        let mut b = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::USER_AGENT, "TestBrowser/1");
         if !self.jar.is_empty() {
             let cookies: Vec<String> = self.jar.iter().map(|(k, v)| format!("{k}={v}")).collect();
             b = b.header(header::COOKIE, cookies.join("; "));
@@ -93,7 +115,8 @@ impl Browser {
 
     async fn send(&mut self, mut req: Request<Body>) -> Page {
         if let Some(peer) = self.peer {
-            req.extensions_mut().insert(axum::extract::ConnectInfo(peer));
+            req.extensions_mut()
+                .insert(axum::extract::ConnectInfo(peer));
         }
         let res = self.app.clone().oneshot(req).await.unwrap();
         let status = res.status();
@@ -107,6 +130,10 @@ impl Browser {
                 self.jar.push((k.to_owned(), v.to_owned()));
             }
         }
-        Page { status, headers, body: body_string(res).await }
+        Page {
+            status,
+            headers,
+            body: body_string(res).await,
+        }
     }
 }

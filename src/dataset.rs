@@ -110,7 +110,12 @@ impl GroundQuad {
         object: impl Into<GroundTerm>,
         graph_name: impl Into<GroundGraphName>,
     ) -> Self {
-        Self { subject, predicate, object: object.into(), graph_name: graph_name.into() }
+        Self {
+            subject,
+            predicate,
+            object: object.into(),
+            graph_name: graph_name.into(),
+        }
     }
 }
 
@@ -233,25 +238,33 @@ impl Dataset {
         if self.rdf_version() <= target {
             return self.clone();
         }
-        let quads = self.0.iter().filter_map(|q| {
-            if target < RdfVersion::Rdf12 && matches!(q.object, Term::Triple(_)) {
-                return None;
-            }
-            let object = match &q.object {
-                Term::Literal(l)
-                    if target < RdfVersion::Rdf12Basic && l.direction().is_some() =>
-                {
-                    let language =
-                        l.language().expect("a directional literal is language-tagged");
-                    Term::Literal(
-                        Literal::new_language_tagged_literal(l.value(), language)
-                            .expect("the tag came off a literal that already validated it"),
-                    )
+        let quads = self
+            .0
+            .iter()
+            .filter_map(|q| {
+                if target < RdfVersion::Rdf12 && matches!(q.object, Term::Triple(_)) {
+                    return None;
                 }
-                other => other.clone(),
-            };
-            Some(Quad { object, ..q.clone() })
-        }).collect();
+                let object = match &q.object {
+                    Term::Literal(l)
+                        if target < RdfVersion::Rdf12Basic && l.direction().is_some() =>
+                    {
+                        let language = l
+                            .language()
+                            .expect("a directional literal is language-tagged");
+                        Term::Literal(
+                            Literal::new_language_tagged_literal(l.value(), language)
+                                .expect("the tag came off a literal that already validated it"),
+                        )
+                    }
+                    other => other.clone(),
+                };
+                Some(Quad {
+                    object,
+                    ..q.clone()
+                })
+            })
+            .collect();
         Dataset::new(quads)
     }
 
@@ -289,7 +302,9 @@ impl Dataset {
     /// `proof` pattern §4 exists for. On the way back out the question is asked
     /// of [`Skolemized`], where it cannot come apart from the list at all.
     pub fn has_named_graphs(&self) -> bool {
-        self.0.iter().any(|q| q.graph_name != oxigraph::model::GraphName::DefaultGraph)
+        self.0
+            .iter()
+            .any(|q| q.graph_name != oxigraph::model::GraphName::DefaultGraph)
     }
 
     /// §3.2.2: any reserved IRI anywhere, subject, predicate, object or graph
@@ -315,7 +330,8 @@ impl Dataset {
     /// The default graph alone, for the graph-format answer of §6.2.
     pub fn default_graph_only(&self) -> Dataset {
         Dataset::new(
-            self.0.iter()
+            self.0
+                .iter()
                 .filter(|q| q.graph_name == oxigraph::model::GraphName::DefaultGraph)
                 .cloned()
                 .collect(),
@@ -353,9 +369,11 @@ impl Skolemized {
     /// something that still holds a blank node.
     pub fn skolemize(dataset: &Dataset) -> Self {
         use oxigraph::model::{BlankNode, GraphName, NamedOrBlankNode};
-        let mut minted: std::collections::HashMap<String, NamedNode> = std::collections::HashMap::new();
+        let mut minted: std::collections::HashMap<String, NamedNode> =
+            std::collections::HashMap::new();
         let mut iri_for = |b: &BlankNode| -> NamedNode {
-            minted.entry(b.as_str().to_owned())
+            minted
+                .entry(b.as_str().to_owned())
                 .or_insert_with(|| {
                     NamedNode::new(format!("{SKOLEM_PREFIX}{}", uuid::Uuid::new_v4()))
                         .expect("a uuid is IRI-safe")
@@ -381,19 +399,23 @@ impl Skolemized {
                 })),
             }
         }
-        let quads = dataset.quads().iter().map(|q| GroundQuad {
-            subject: match &q.subject {
-                NamedOrBlankNode::NamedNode(n) => n.clone(),
-                NamedOrBlankNode::BlankNode(b) => iri_for(b),
-            },
-            predicate: q.predicate.clone(),
-            object: ground(&q.object, &mut iri_for),
-            graph_name: match &q.graph_name {
-                GraphName::DefaultGraph => GroundGraphName::DefaultGraph,
-                GraphName::NamedNode(n) => GroundGraphName::NamedNode(n.clone()),
-                GraphName::BlankNode(b) => GroundGraphName::NamedNode(iri_for(b)),
-            },
-        }).collect();
+        let quads = dataset
+            .quads()
+            .iter()
+            .map(|q| GroundQuad {
+                subject: match &q.subject {
+                    NamedOrBlankNode::NamedNode(n) => n.clone(),
+                    NamedOrBlankNode::BlankNode(b) => iri_for(b),
+                },
+                predicate: q.predicate.clone(),
+                object: ground(&q.object, &mut iri_for),
+                graph_name: match &q.graph_name {
+                    GraphName::DefaultGraph => GroundGraphName::DefaultGraph,
+                    GraphName::NamedNode(n) => GroundGraphName::NamedNode(n.clone()),
+                    GraphName::BlankNode(b) => GroundGraphName::NamedNode(iri_for(b)),
+                },
+            })
+            .collect();
         Self(quads)
     }
 
@@ -431,21 +453,25 @@ impl Skolemized {
                 }
             })
         }
-        quads.into_iter().map(|q| {
-            Some(GroundQuad {
-                subject: match q.subject {
-                    NamedOrBlankNode::NamedNode(n) => n,
-                    NamedOrBlankNode::BlankNode(_) => return None,
-                },
-                predicate: q.predicate,
-                object: ground(q.object)?,
-                graph_name: match q.graph_name {
-                    GraphName::DefaultGraph => GroundGraphName::DefaultGraph,
-                    GraphName::NamedNode(n) => GroundGraphName::NamedNode(n),
-                    GraphName::BlankNode(_) => return None,
-                },
+        quads
+            .into_iter()
+            .map(|q| {
+                Some(GroundQuad {
+                    subject: match q.subject {
+                        NamedOrBlankNode::NamedNode(n) => n,
+                        NamedOrBlankNode::BlankNode(_) => return None,
+                    },
+                    predicate: q.predicate,
+                    object: ground(q.object)?,
+                    graph_name: match q.graph_name {
+                        GraphName::DefaultGraph => GroundGraphName::DefaultGraph,
+                        GraphName::NamedNode(n) => GroundGraphName::NamedNode(n),
+                        GraphName::BlankNode(_) => return None,
+                    },
+                })
             })
-        }).collect::<Option<Vec<_>>>().map(Self)
+            .collect::<Option<Vec<_>>>()
+            .map(Self)
     }
 
     pub fn quads(&self) -> &[GroundQuad] {
@@ -474,7 +500,9 @@ impl Skolemized {
     /// disagree with [`named_graphs`](Self::named_graphs), which is the whole
     /// point: on the visible side the two questions come apart.
     pub fn has_named_graphs(&self) -> bool {
-        self.0.iter().any(|q| q.graph_name != GroundGraphName::DefaultGraph)
+        self.0
+            .iter()
+            .any(|q| q.graph_name != GroundGraphName::DefaultGraph)
     }
 
     /// §4: back to blank nodes, one per distinct skolem IRI, **with a label
@@ -486,44 +514,56 @@ impl Skolemized {
         // stored state must produce identical bytes (§6.4).
         fn blank_for(n: &NamedNode) -> Option<BlankNode> {
             let suffix = n.as_str().strip_prefix(SKOLEM_PREFIX)?;
-            let label: String = suffix.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+            let label: String = suffix
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .collect();
             BlankNode::new(format!("b{label}")).ok()
         }
-        let quads = self.0.iter().map(|q| {
-            let subject = match blank_for(&q.subject) {
-                Some(b) => NamedOrBlankNode::BlankNode(b),
-                None => NamedOrBlankNode::NamedNode(q.subject.clone()),
-            };
-            // Recursive for the same reason `skolemize` is: a skolem IRI
-            // sitting inside a triple term is one this pod minted, so it must
-            // come back as the blank node it replaced.
-            fn term_for(t: &GroundTerm) -> Term {
-                match t {
-                    GroundTerm::NamedNode(n) => match blank_for(n) {
-                        Some(b) => Term::BlankNode(b),
-                        None => Term::NamedNode(n.clone()),
-                    },
-                    GroundTerm::Literal(l) => Term::Literal(l.clone()),
-                    GroundTerm::Triple(inner) => Term::Triple(Box::new(Triple::new(
-                        match blank_for(&inner.subject) {
-                            Some(b) => NamedOrBlankNode::BlankNode(b),
-                            None => NamedOrBlankNode::NamedNode(inner.subject.clone()),
+        let quads = self
+            .0
+            .iter()
+            .map(|q| {
+                let subject = match blank_for(&q.subject) {
+                    Some(b) => NamedOrBlankNode::BlankNode(b),
+                    None => NamedOrBlankNode::NamedNode(q.subject.clone()),
+                };
+                // Recursive for the same reason `skolemize` is: a skolem IRI
+                // sitting inside a triple term is one this pod minted, so it must
+                // come back as the blank node it replaced.
+                fn term_for(t: &GroundTerm) -> Term {
+                    match t {
+                        GroundTerm::NamedNode(n) => match blank_for(n) {
+                            Some(b) => Term::BlankNode(b),
+                            None => Term::NamedNode(n.clone()),
                         },
-                        inner.predicate.clone(),
-                        term_for(&inner.object),
-                    ))),
+                        GroundTerm::Literal(l) => Term::Literal(l.clone()),
+                        GroundTerm::Triple(inner) => Term::Triple(Box::new(Triple::new(
+                            match blank_for(&inner.subject) {
+                                Some(b) => NamedOrBlankNode::BlankNode(b),
+                                None => NamedOrBlankNode::NamedNode(inner.subject.clone()),
+                            },
+                            inner.predicate.clone(),
+                            term_for(&inner.object),
+                        ))),
+                    }
                 }
-            }
-            let object = term_for(&q.object);
-            let graph_name = match &q.graph_name {
-                GroundGraphName::NamedNode(n) => match blank_for(n) {
-                    Some(b) => GraphName::BlankNode(b),
-                    None => GraphName::NamedNode(n.clone()),
-                },
-                GroundGraphName::DefaultGraph => GraphName::DefaultGraph,
-            };
-            Quad { subject, predicate: q.predicate.clone(), object, graph_name }
-        }).collect();
+                let object = term_for(&q.object);
+                let graph_name = match &q.graph_name {
+                    GroundGraphName::NamedNode(n) => match blank_for(n) {
+                        Some(b) => GraphName::BlankNode(b),
+                        None => GraphName::NamedNode(n.clone()),
+                    },
+                    GroundGraphName::DefaultGraph => GraphName::DefaultGraph,
+                };
+                Quad {
+                    subject,
+                    predicate: q.predicate.clone(),
+                    object,
+                    graph_name,
+                }
+            })
+            .collect();
         Dataset::new(quads)
     }
 
@@ -582,7 +622,9 @@ mod tests {
         let ds = Dataset::new(vec![q_directional("http://e/s", GraphName::DefaultGraph)]);
         let projected = ds.project_to(RdfVersion::Rdf11);
         assert_eq!(projected.quads().len(), 1, "the triple must survive");
-        let Term::Literal(l) = &projected.quads()[0].object else { panic!() };
+        let Term::Literal(l) = &projected.quads()[0].object else {
+            panic!()
+        };
         assert!(l.direction().is_none(), "the direction must be gone");
         assert_eq!(l.language(), Some("en"), "the language tag must remain");
     }
@@ -598,7 +640,9 @@ mod tests {
         ]);
         let projected = ds.project_to(RdfVersion::Rdf12Basic);
         assert_eq!(projected.quads().len(), 1, "the triple term goes");
-        let Term::Literal(l) = &projected.quads()[0].object else { panic!() };
+        let Term::Literal(l) = &projected.quads()[0].object else {
+            panic!()
+        };
         assert!(l.direction().is_some(), "the direction stays");
     }
 
@@ -690,11 +734,10 @@ mod tests {
     #[test]
     fn from_store_accepts_a_triple_term_as_ground() {
         use oxigraph::model::GraphName;
-        assert!(Skolemized::from_store(vec![q_triple_term(
-            "http://e/s",
-            GraphName::DefaultGraph
-        )])
-        .is_some());
+        assert!(
+            Skolemized::from_store(vec![q_triple_term("http://e/s", GraphName::DefaultGraph)])
+                .is_some()
+        );
     }
 
     /// A blank node *inside* a triple term is still not ground.
@@ -746,7 +789,11 @@ mod tests {
     /// §3.1: the least label under which every term is expressible.
     #[test]
     fn a_plain_dataset_classifies_as_1_1() {
-        let ds = Dataset::new(vec![q("http://e/s", "v", oxigraph::model::GraphName::DefaultGraph)]);
+        let ds = Dataset::new(vec![q(
+            "http://e/s",
+            "v",
+            oxigraph::model::GraphName::DefaultGraph,
+        )]);
         assert_eq!(ds.rdf_version(), RdfVersion::Rdf11);
     }
 
@@ -807,7 +854,11 @@ mod tests {
         let ds = Dataset::new(vec![
             q("http://example.org/a", "A", g1.clone().into()),
             q("http://example.org/b", "B", g1.into()),
-            q("http://example.org/c", "C", oxigraph::model::GraphName::DefaultGraph),
+            q(
+                "http://example.org/c",
+                "C",
+                oxigraph::model::GraphName::DefaultGraph,
+            ),
         ]);
         assert_eq!(ds.named_graphs().len(), 1, "two quads, one graph name");
         assert!(ds.has_named_graphs());
@@ -823,11 +874,22 @@ mod tests {
     #[test]
     fn a_blank_named_graph_is_a_dataset_even_though_it_cannot_be_linked() {
         let ds = Dataset::new(vec![q(
-            "http://example.org/s", "inside", BlankNode::default().into())]);
-        assert!(ds.named_graphs().is_empty(), "no IRI to put in a Link header");
-        assert!(ds.has_named_graphs(), "and yet the quad is not in the default graph");
-        assert!(ds.default_graph_only().quads().is_empty(),
-            "so a graph format would serve nothing at all");
+            "http://example.org/s",
+            "inside",
+            BlankNode::default().into(),
+        )]);
+        assert!(
+            ds.named_graphs().is_empty(),
+            "no IRI to put in a Link header"
+        );
+        assert!(
+            ds.has_named_graphs(),
+            "and yet the quad is not in the default graph"
+        );
+        assert!(
+            ds.default_graph_only().quads().is_empty(),
+            "so a graph format would serve nothing at all"
+        );
     }
 
     // §3.2.2. RFC 8141 makes the URN scheme and NID case-insensitive, so a
@@ -836,7 +898,11 @@ mod tests {
     #[test]
     fn the_reserved_namespace_is_refused_in_any_position_and_any_case() {
         let reserved = "urn:quadpod:bnode:1234";
-        let subject = Dataset::new(vec![q(reserved, "x", oxigraph::model::GraphName::DefaultGraph)]);
+        let subject = Dataset::new(vec![q(
+            reserved,
+            "x",
+            oxigraph::model::GraphName::DefaultGraph,
+        )]);
         assert!(subject.uses_reserved_namespace(), "as a subject");
 
         let object = Dataset::new(vec![Quad::new(
@@ -856,21 +922,36 @@ mod tests {
         assert!(predicate.uses_reserved_namespace(), "as a predicate");
 
         let graph = Dataset::new(vec![q(
-            "http://example.org/a", "x",
-            NamedNode::new("URN:QUADPOD:subgraph:dead").unwrap().into())]);
-        assert!(graph.uses_reserved_namespace(), "as a graph name, upper-case");
+            "http://example.org/a",
+            "x",
+            NamedNode::new("URN:QUADPOD:subgraph:dead").unwrap().into(),
+        )]);
+        assert!(
+            graph.uses_reserved_namespace(),
+            "as a graph name, upper-case"
+        );
 
         let clean = Dataset::new(vec![q(
-            "http://example.org/a", "x",
-            NamedNode::new("urn:podcast:1").unwrap().into())]);
-        assert!(!clean.uses_reserved_namespace(), "a longer NID is a different namespace");
+            "http://example.org/a",
+            "x",
+            NamedNode::new("urn:podcast:1").unwrap().into(),
+        )]);
+        assert!(
+            !clean.uses_reserved_namespace(),
+            "a longer NID is a different namespace"
+        );
 
         // §3.2.2 says *any* IRI in the namespace, and the exact prefix IRI is in
         // it, a `>` comparison let it through as neither longer nor shorter.
         let exact = Dataset::new(vec![q(
-            "http://example.org/a", "x",
-            NamedNode::new(RESERVED_PREFIX).unwrap().into())]);
-        assert!(exact.uses_reserved_namespace(), "the exact namespace IRI, with nothing after it");
+            "http://example.org/a",
+            "x",
+            NamedNode::new(RESERVED_PREFIX).unwrap().into(),
+        )]);
+        assert!(
+            exact.uses_reserved_namespace(),
+            "the exact namespace IRI, with nothing after it"
+        );
     }
 
     // Whole-branch review: `iri[..RESERVED_PREFIX.len()]` slices at byte 12
@@ -939,28 +1020,41 @@ mod tests {
         // survives the round trip, see `tests/unrepresentable.rs`.
         let stored = Skolemized::skolemize(&ds);
         let back = stored.deskolemize();
-        let graph_node = back.quads().iter()
+        let graph_node = back
+            .quads()
+            .iter()
             .find_map(|q| match &q.graph_name {
                 oxigraph::model::GraphName::BlankNode(n) => Some(n.clone()),
                 _ => None,
             })
             .expect("the named graph came back blank");
-        let object_node = back.quads().iter()
+        let object_node = back
+            .quads()
+            .iter()
             .find_map(|q| match &q.object {
                 oxigraph::model::Term::BlankNode(n) => Some(n.clone()),
                 _ => None,
             })
             .expect("the object came back blank");
-        assert_eq!(graph_node, object_node, "co-reference survived the round trip");
+        assert_eq!(
+            graph_node, object_node,
+            "co-reference survived the round trip"
+        );
     }
 
     #[test]
     fn deskolemization_is_stable_across_reads() {
         let b = BlankNode::default();
         let stored = Skolemized::skolemize(&Dataset::new(vec![q(
-            "http://example.org/s", "x", b.into())]));
-        assert_eq!(stored.deskolemize(), stored.deskolemize(),
-            "a fresh label per read would break the byte-identical guarantee");
+            "http://example.org/s",
+            "x",
+            b.into(),
+        )]));
+        assert_eq!(
+            stored.deskolemize(),
+            stored.deskolemize(),
+            "a fresh label per read would break the byte-identical guarantee"
+        );
     }
 
     // The store is the one source of quads this module cannot type-check on
@@ -969,7 +1063,11 @@ mod tests {
     // it back on the read path as if it had always been there.
     #[test]
     fn from_store_refuses_content_that_still_has_a_blank_node() {
-        let ok = vec![q("http://example.org/s", "x", oxigraph::model::GraphName::DefaultGraph)];
+        let ok = vec![q(
+            "http://example.org/s",
+            "x",
+            oxigraph::model::GraphName::DefaultGraph,
+        )];
         assert!(Skolemized::from_store(ok).is_some());
 
         let not_ok = vec![Quad::new(
@@ -1004,7 +1102,9 @@ mod tests {
         let stored = Skolemized::skolemize(&ds);
 
         // Collect all skolem IRIs in the stored dataset
-        let skolem_iris: Vec<String> = stored.quads().iter()
+        let skolem_iris: Vec<String> = stored
+            .quads()
+            .iter()
             .filter_map(|q| match &q.object {
                 GroundTerm::NamedNode(n) => {
                     if n.as_str().starts_with("urn:quadpod:bnode:") {
@@ -1016,19 +1116,35 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(skolem_iris.len(), 2, "two distinct blank nodes should get two distinct skolem IRIs");
-        assert_ne!(skolem_iris[0], skolem_iris[1], "each blank node gets its own skolem IRI");
+        assert_eq!(
+            skolem_iris.len(),
+            2,
+            "two distinct blank nodes should get two distinct skolem IRIs"
+        );
+        assert_ne!(
+            skolem_iris[0], skolem_iris[1],
+            "each blank node gets its own skolem IRI"
+        );
 
         // Verify the round trip preserves distinctness
         let back = stored.deskolemize();
-        let blank_nodes: Vec<oxigraph::model::BlankNode> = back.quads().iter()
+        let blank_nodes: Vec<oxigraph::model::BlankNode> = back
+            .quads()
+            .iter()
             .filter_map(|q| match &q.object {
                 oxigraph::model::Term::BlankNode(b) => Some(b.clone()),
                 _ => None,
             })
             .collect();
-        assert_eq!(blank_nodes.len(), 2, "deskolemization should restore both blank nodes");
-        assert_ne!(blank_nodes[0], blank_nodes[1], "the two blank nodes should remain distinct");
+        assert_eq!(
+            blank_nodes.len(),
+            2,
+            "deskolemization should restore both blank nodes"
+        );
+        assert_ne!(
+            blank_nodes[0], blank_nodes[1],
+            "the two blank nodes should remain distinct"
+        );
     }
 
     #[test]
@@ -1041,11 +1157,21 @@ mod tests {
         let in_g1 = Skolemized::new(vec![gq("http://example.org/s", "x", g1.into())]);
         let in_g2 = Skolemized::new(vec![gq("http://example.org/s", "x", g2.into())]);
 
-        assert_ne!(in_g1.etag(jsonld, RdfVersion::Rdf11), in_g2.etag(jsonld, RdfVersion::Rdf11),
-            "same triple, different graph — a shared validator would serve the wrong one");
-        assert_ne!(in_g1.etag(jsonld, RdfVersion::Rdf11), in_g1.etag(trig, RdfVersion::Rdf11),
-            "different representations are different entities (RFC 9110 §8.8.1)");
-        assert_eq!(in_g1.etag(jsonld, RdfVersion::Rdf11), in_g1.etag(jsonld, RdfVersion::Rdf11), "stable between reads");
+        assert_ne!(
+            in_g1.etag(jsonld, RdfVersion::Rdf11),
+            in_g2.etag(jsonld, RdfVersion::Rdf11),
+            "same triple, different graph — a shared validator would serve the wrong one"
+        );
+        assert_ne!(
+            in_g1.etag(jsonld, RdfVersion::Rdf11),
+            in_g1.etag(trig, RdfVersion::Rdf11),
+            "different representations are different entities (RFC 9110 §8.8.1)"
+        );
+        assert_eq!(
+            in_g1.etag(jsonld, RdfVersion::Rdf11),
+            in_g1.etag(jsonld, RdfVersion::Rdf11),
+            "stable between reads"
+        );
     }
 
     // Every other etag test uses a single-quad dataset, so it can't tell
@@ -1062,7 +1188,10 @@ mod tests {
         let forward = Skolemized::new(vec![q1.clone(), q2.clone()]);
         let backward = Skolemized::new(vec![q2, q1]);
 
-        assert_eq!(forward.etag(jsonld, RdfVersion::Rdf11), backward.etag(jsonld, RdfVersion::Rdf11),
-            "same quads in a different order must share a validator");
+        assert_eq!(
+            forward.etag(jsonld, RdfVersion::Rdf11),
+            backward.etag(jsonld, RdfVersion::Rdf11),
+            "same quads in a different order must share a validator"
+        );
     }
 }

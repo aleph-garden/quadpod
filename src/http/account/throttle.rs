@@ -48,11 +48,17 @@ impl Throttle {
     /// attempts from one IP therefore wait for each other's window, and a
     /// burst gets one credential check.
     pub(super) fn admit(&self, peer: Option<IpAddr>, now: SystemTime) -> Result<(), Duration> {
-        let mut buckets = self.buckets.lock().expect("nothing panics holding this lock");
+        let mut buckets = self
+            .buckets
+            .lock()
+            .expect("nothing panics holding this lock");
         if buckets.len() >= PRUNE_AT {
             buckets.retain(|_, b| b.retry_at + CAP > now);
         }
-        let bucket = buckets.entry(key(peer)).or_insert(Bucket { failures: 0, retry_at: now });
+        let bucket = buckets.entry(key(peer)).or_insert(Bucket {
+            failures: 0,
+            retry_at: now,
+        });
         if let Ok(wait) = bucket.retry_at.duration_since(now) {
             if !wait.is_zero() {
                 return Err(wait);
@@ -66,13 +72,17 @@ impl Throttle {
     /// Record that the attempt [`Throttle::admit`] let through from `peer`
     /// succeeded, which resets the IP's count.
     pub(super) fn succeeded(&self, peer: Option<IpAddr>) {
-        self.buckets.lock().expect("nothing panics holding this lock").remove(&key(peer));
+        self.buckets
+            .lock()
+            .expect("nothing panics holding this lock")
+            .remove(&key(peer));
     }
 }
 
 /// The bucket `peer` counts against.
 fn key(peer: Option<IpAddr>) -> Option<IpAddr> {
-    peer.map(|ip| ip.to_canonical()).filter(|ip| !ip.is_loopback())
+    peer.map(|ip| ip.to_canonical())
+        .filter(|ip| !ip.is_loopback())
 }
 
 /// The wait after `failures` consecutive failures.

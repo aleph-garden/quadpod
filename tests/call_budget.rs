@@ -19,7 +19,7 @@ use axum::http::{header, Request, StatusCode};
 use oxigraph::model::Triple;
 use oxigraph::sparql::QuerySolution;
 use quadpod::{
-    auth::{AuthConfig, StaticJwksResolver, StaticWebIdIssuers, Jwks},
+    auth::{AuthConfig, Jwks, StaticJwksResolver, StaticWebIdIssuers},
     aux, container,
     http::{router, AppState},
     rdf::{Format, RdfVersion},
@@ -52,7 +52,10 @@ struct CountingStore {
 
 impl CountingStore {
     fn new(inner: OxigraphStore) -> Self {
-        Self { inner, counts: Mutex::new(Counts::default()) }
+        Self {
+            inner,
+            counts: Mutex::new(Counts::default()),
+        }
     }
 
     /// Read the tally and reset it, so each test measures one request.
@@ -104,7 +107,9 @@ async fn app() -> (axum::Router, Arc<CountingStore>, Arc<quadpod::notify::Bus>) 
     let store: Arc<dyn SparqlStore> = counting.clone();
     let space = StorageSpace::new("https://pod.toph.so/").unwrap();
 
-    container::provision_root(store.as_ref(), &space.root()).await.unwrap();
+    container::provision_root(store.as_ref(), &space.root())
+        .await
+        .unwrap();
 
     let root = space.root();
     let root_acl = root.as_resource().aux(AuxKind::Acl);
@@ -126,7 +131,11 @@ async fn app() -> (axum::Router, Arc<CountingStore>, Arc<quadpod::notify::Bus>) 
             RdfVersion::Rdf11,
         )
         .unwrap()
-        .quads().iter().cloned().map(Triple::from).collect();
+        .quads()
+        .iter()
+        .cloned()
+        .map(Triple::from)
+        .collect();
     aux::put(store.as_ref(), &root_acl, &triples).await.unwrap();
 
     let Target::Resource(seeded) = space.resolve("/seeded").unwrap() else {
@@ -139,8 +148,14 @@ async fn app() -> (axum::Router, Arc<CountingStore>, Arc<quadpod::notify::Bus>) 
             RdfVersion::Rdf11,
         )
         .unwrap()
-        .quads().iter().cloned().map(Triple::from).collect();
-    quadpod::resource::put_rdf(store.as_ref(), &seeded, &content).await.unwrap();
+        .quads()
+        .iter()
+        .cloned()
+        .map(Triple::from)
+        .collect();
+    quadpod::resource::put_rdf(store.as_ref(), &seeded, &content)
+        .await
+        .unwrap();
 
     let events = Arc::new(quadpod::notify::Bus::new());
     let app = router(AppState {
@@ -148,7 +163,10 @@ async fn app() -> (axum::Router, Arc<CountingStore>, Arc<quadpod::notify::Bus>) 
         events: events.clone(),
         blobs: Arc::new(quadpod::blob::ObjectStoreBlobs::in_memory()),
         space,
-        resolver: Arc::new(StaticJwksResolver::new("https://idp.example/", Jwks { keys: vec![] })),
+        resolver: Arc::new(StaticJwksResolver::new(
+            "https://idp.example/",
+            Jwks { keys: vec![] },
+        )),
         webid_verifier: Arc::new(StaticWebIdIssuers::new()),
         auth_config: Arc::new(AuthConfig::default()),
         replay: Arc::new(quadpod::auth::InMemoryJtiReplayStore::new()),
@@ -170,7 +188,9 @@ fn put_request(path: &str, object: &str) -> Request<Body> {
         .method("PUT")
         .uri(path)
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(format!("<#it> <http://schema.org/name> {object} .")))
+        .body(Body::from(format!(
+            "<#it> <http://schema.org/name> {object} ."
+        )))
         .unwrap()
 }
 
@@ -196,7 +216,10 @@ async fn a_get_stays_within_budget() {
 
     let c = counts.take();
     println!("GET /seeded: {c:?} total={}", c.total());
-    assert!(c.total() <= GET_BUDGET, "GET /seeded cost {c:?}, budget {GET_BUDGET}");
+    assert!(
+        c.total() <= GET_BUDGET,
+        "GET /seeded cost {c:?}, budget {GET_BUDGET}"
+    );
 }
 
 const PUT_EXISTING_BUDGET: usize = 11;
@@ -206,7 +229,10 @@ async fn a_put_on_an_existing_resource_stays_within_budget() {
     let (app, counts, _events) = app().await;
     counts.take();
 
-    let res = app.oneshot(put_request("/seeded", "\"two\"")).await.unwrap();
+    let res = app
+        .oneshot(put_request("/seeded", "\"two\""))
+        .await
+        .unwrap();
     // Every successful PUT to a resource answers `201 Created` regardless of
     // whether the resource previously existed (`src/http.rs`'s `put_impl`
     // returns `created(&target)` unconditionally), matched here rather than
@@ -262,7 +288,10 @@ async fn a_post_stays_within_budget() {
 
     let c = counts.take();
     println!("POST /: {c:?} total={}", c.total());
-    assert!(c.total() <= POST_BUDGET, "POST / cost {c:?}, budget {POST_BUDGET}");
+    assert!(
+        c.total() <= POST_BUDGET,
+        "POST / cost {c:?}, budget {POST_BUDGET}"
+    );
 }
 
 /// Five, and what they are: the guard's presence probe over the target and its
@@ -293,7 +322,10 @@ async fn a_delete_stays_within_budget() {
 
     let c = counts.take();
     println!("DELETE /seeded: {c:?} total={}", c.total());
-    assert!(c.total() <= DELETE_BUDGET, "DELETE /seeded cost {c:?}, budget {DELETE_BUDGET}");
+    assert!(
+        c.total() <= DELETE_BUDGET,
+        "DELETE /seeded cost {c:?}, budget {DELETE_BUDGET}"
+    );
 }
 
 const PATCH_BUDGET: usize = 6;
@@ -322,7 +354,10 @@ async fn a_patch_stays_within_budget() {
 
     let c = counts.take();
     println!("PATCH /seeded: {c:?} total={}", c.total());
-    assert!(c.total() <= PATCH_BUDGET, "PATCH /seeded cost {c:?}, budget {PATCH_BUDGET}");
+    assert!(
+        c.total() <= PATCH_BUDGET,
+        "PATCH /seeded cost {c:?}, budget {PATCH_BUDGET}"
+    );
 }
 
 /// The gate is a gate: with a subscriber on the topic, the same request costs
@@ -333,15 +368,25 @@ async fn a_subscriber_makes_a_put_cost_more_than_it_does_without_one() {
     let (app, counts, events) = app().await;
 
     counts.take();
-    app.clone().oneshot(put_request("/seeded", "\"one\"")).await.unwrap();
+    app.clone()
+        .oneshot(put_request("/seeded", "\"one\""))
+        .await
+        .unwrap();
     let without = counts.take().total();
 
     let space = StorageSpace::new("https://pod.toph.so/").unwrap();
-    let _rx = events.subscribe(quadpod::notify::Topic::from(&space.resolve("/seeded").unwrap()));
-    app.oneshot(put_request("/seeded", "\"two\"")).await.unwrap();
+    let _rx = events.subscribe(quadpod::notify::Topic::from(
+        &space.resolve("/seeded").unwrap(),
+    ));
+    app.oneshot(put_request("/seeded", "\"two\""))
+        .await
+        .unwrap();
     let with = counts.take().total();
 
-    assert!(with > without, "a watched topic reads its state back: {without} without, {with} with");
+    assert!(
+        with > without,
+        "a watched topic reads its state back: {without} without, {with} with"
+    );
 }
 
 /// A `Delete` is the one activity that publishes no `state`, so a subscriber on
@@ -357,7 +402,11 @@ async fn a_subscriber_makes_a_delete_cost_no_more_than_it_does_without_one() {
     let space = StorageSpace::new("https://pod.toph.so/").unwrap();
     let seeded = space.resolve("/seeded").unwrap();
     let delete = || {
-        Request::builder().method("DELETE").uri("/seeded").body(Body::empty()).unwrap()
+        Request::builder()
+            .method("DELETE")
+            .uri("/seeded")
+            .body(Body::empty())
+            .unwrap()
     };
 
     let (unwatched, counts, _events) = app().await;

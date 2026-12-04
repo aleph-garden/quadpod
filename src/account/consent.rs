@@ -44,7 +44,11 @@ pub struct Approval {
 /// Record that the owner approved the app `client_id` at `now`. Approving
 /// an approved app again replaces its approval time. Refused with
 /// [`AccountError::ClientId`] when `client_id` is no absolute IRI.
-pub async fn approve(store: &dyn SparqlStore, client_id: &str, now: SystemTime) -> Result<(), AccountError> {
+pub async fn approve(
+    store: &dyn SparqlStore,
+    client_id: &str,
+    now: SystemTime,
+) -> Result<(), AccountError> {
     if oxigraph::model::NamedNode::new(client_id).is_err() {
         return Err(AccountError::ClientId(client_id.to_owned()));
     }
@@ -68,7 +72,9 @@ pub async fn approve(store: &dyn SparqlStore, client_id: &str, now: SystemTime) 
 pub async fn is_approved(store: &dyn SparqlStore, client_id: &str) -> Result<bool, AccountError> {
     let subject = subject(client_id);
     Ok(store
-        .ask(&format!("ASK {{ GRAPH <{GRAPH}> {{ <{subject}> <{RDF_TYPE}> <{APPROVAL}> }} }}"))
+        .ask(&format!(
+            "ASK {{ GRAPH <{GRAPH}> {{ <{subject}> <{RDF_TYPE}> <{APPROVAL}> }} }}"
+        ))
         .await?)
 }
 
@@ -78,13 +84,20 @@ pub async fn is_approved(store: &dyn SparqlStore, client_id: &str) -> Result<boo
 /// longer refresh, and its next authorization asks for consent again.
 /// Revoking an app that is not approved deletes its refresh tokens and
 /// changes nothing else.
-pub async fn revoke(store: &dyn SparqlStore, client_id: &str, now: SystemTime) -> Result<(), AccountError> {
+pub async fn revoke(
+    store: &dyn SparqlStore,
+    client_id: &str,
+    now: SystemTime,
+) -> Result<(), AccountError> {
     let subject = subject(client_id);
     store
         .update(&format!(
             "DELETE WHERE {{ GRAPH <{GRAPH}> {{ <{subject}> ?p ?o }} }}; {refresh}{registration}",
             refresh = super::refresh::delete_refresh_tokens_update(client_id),
-            registration = super::registration::mark_revoked(client_id, &super::session::date_time_literal(now)),
+            registration = super::registration::mark_revoked(
+                client_id,
+                &super::session::date_time_literal(now)
+            ),
         ))
         .await?;
     Ok(())
@@ -104,9 +117,14 @@ pub async fn approvals(store: &dyn SparqlStore) -> Result<Vec<Approval>, Account
         .map(|s| {
             let text = |var: &str| match s.get(var) {
                 Some(Term::Literal(l)) => Ok(l.value().to_owned()),
-                other => Err(AccountError::Malformed(format!("approval {var} is not a literal: {other:?}"))),
+                other => Err(AccountError::Malformed(format!(
+                    "approval {var} is not a literal: {other:?}"
+                ))),
             };
-            Ok(Approval { client_id: text("id")?, approved: text("approved")? })
+            Ok(Approval {
+                client_id: text("id")?,
+                approved: text("approved")?,
+            })
         })
         .collect()
 }
@@ -114,7 +132,10 @@ pub async fn approvals(store: &dyn SparqlStore) -> Result<Vec<Approval>, Account
 /// The subject of the approval record for `client_id`. The hash keeps the
 /// client ID out of the IRI, so every string names a valid subject.
 fn subject(client_id: &str) -> String {
-    format!("{APPROVAL_RECORD_PREFIX}{}", hex::encode(sha2::Sha256::digest(client_id.as_bytes())))
+    format!(
+        "{APPROVAL_RECORD_PREFIX}{}",
+        hex::encode(sha2::Sha256::digest(client_id.as_bytes()))
+    )
 }
 
 #[cfg(test)]
@@ -135,7 +156,12 @@ mod tests {
         assert!(!is_approved(&store, APP).await.unwrap());
         approve(&store, APP, t0()).await.unwrap();
         assert!(is_approved(&store, APP).await.unwrap());
-        for other in ["https://app.example/other-id", "https://app.example/id/", "https://app.example/ID", "not an IRI"] {
+        for other in [
+            "https://app.example/other-id",
+            "https://app.example/id/",
+            "https://app.example/ID",
+            "not an IRI",
+        ] {
             assert!(!is_approved(&store, other).await.unwrap(), "{other}");
         }
     }
@@ -145,12 +171,24 @@ mod tests {
         let store = OxigraphStore::in_memory().unwrap();
         assert!(approvals(&store).await.unwrap().is_empty());
         approve(&store, APP, t0()).await.unwrap();
-        approve(&store, "https://other.example/app#id", t0() + Duration::from_secs(60)).await.unwrap();
+        approve(
+            &store,
+            "https://other.example/app#id",
+            t0() + Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
         assert_eq!(
             approvals(&store).await.unwrap(),
             [
-                Approval { client_id: APP.into(), approved: "2027-01-15T08:00:00Z".into() },
-                Approval { client_id: "https://other.example/app#id".into(), approved: "2027-01-15T08:01:00Z".into() },
+                Approval {
+                    client_id: APP.into(),
+                    approved: "2027-01-15T08:00:00Z".into()
+                },
+                Approval {
+                    client_id: "https://other.example/app#id".into(),
+                    approved: "2027-01-15T08:01:00Z".into()
+                },
             ]
         );
     }
@@ -159,7 +197,9 @@ mod tests {
     async fn approving_again_replaces_the_approval_time() {
         let store = OxigraphStore::in_memory().unwrap();
         approve(&store, APP, t0()).await.unwrap();
-        approve(&store, APP, t0() + Duration::from_secs(3600)).await.unwrap();
+        approve(&store, APP, t0() + Duration::from_secs(3600))
+            .await
+            .unwrap();
         let list = approvals(&store).await.unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].approved, "2027-01-15T09:00:00Z");
@@ -169,10 +209,14 @@ mod tests {
     async fn a_revoked_app_reports_not_approved_and_others_stay() {
         let store = OxigraphStore::in_memory().unwrap();
         approve(&store, APP, t0()).await.unwrap();
-        approve(&store, "https://app.example/other-id", t0()).await.unwrap();
+        approve(&store, "https://app.example/other-id", t0())
+            .await
+            .unwrap();
         revoke(&store, APP, t0()).await.unwrap();
         assert!(!is_approved(&store, APP).await.unwrap());
-        assert!(is_approved(&store, "https://app.example/other-id").await.unwrap());
+        assert!(is_approved(&store, "https://app.example/other-id")
+            .await
+            .unwrap());
         revoke(&store, APP, t0()).await.unwrap();
         revoke(&store, "not an IRI", t0()).await.unwrap();
         assert_eq!(approvals(&store).await.unwrap().len(), 1);
@@ -181,7 +225,13 @@ mod tests {
     #[tokio::test]
     async fn a_client_id_that_is_no_absolute_iri_is_refused() {
         let store = OxigraphStore::in_memory().unwrap();
-        for bad in ["", "app.example/id", "/id", "https://app.example/a b", "https://app.example/<x>"] {
+        for bad in [
+            "",
+            "app.example/id",
+            "/id",
+            "https://app.example/a b",
+            "https://app.example/<x>",
+        ] {
             let err = approve(&store, bad, t0()).await.unwrap_err();
             assert!(matches!(err, AccountError::ClientId(_)), "{bad:?}: {err}");
         }
@@ -194,12 +244,34 @@ mod tests {
         let other = "https://other.example/id";
         approve(&store, APP, t0()).await.unwrap();
         approve(&store, other, t0()).await.unwrap();
-        let grant = |id: &str| crate::account::RefreshGrant::start(id, "jkt", "openid webid offline_access", t0(), t0());
-        let mine = crate::account::issue_refresh(&store, &grant(APP)).await.unwrap();
-        let theirs = crate::account::issue_refresh(&store, &grant(other)).await.unwrap();
+        let grant = |id: &str| {
+            crate::account::RefreshGrant::start(
+                id,
+                "jkt",
+                "openid webid offline_access",
+                t0(),
+                t0(),
+            )
+        };
+        let mine = crate::account::issue_refresh(&store, &grant(APP))
+            .await
+            .unwrap();
+        let theirs = crate::account::issue_refresh(&store, &grant(other))
+            .await
+            .unwrap();
         revoke(&store, APP, t0()).await.unwrap();
-        assert!(crate::account::redeem_refresh(&store, &mine, t0(), |_| true).await.unwrap().is_none());
-        assert!(crate::account::redeem_refresh(&store, &theirs, t0(), |_| true).await.unwrap().is_some());
+        assert!(
+            crate::account::redeem_refresh(&store, &mine, t0(), |_| true)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            crate::account::redeem_refresh(&store, &theirs, t0(), |_| true)
+                .await
+                .unwrap()
+                .is_some()
+        );
     }
 
     // The client ID reaches the store as a literal, so no character in it

@@ -39,7 +39,10 @@ async fn discovery_is_served_unauthenticated_when_the_op_is_on() {
         .to_bytes();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(doc["issuer"], "https://pod.toph.so/");
-    assert_eq!(doc["scopes_supported"], serde_json::json!(["openid", "webid", "offline_access"]));
+    assert_eq!(
+        doc["scopes_supported"],
+        serde_json::json!(["openid", "webid", "offline_access"])
+    );
     std::fs::remove_file(&p).ok();
 }
 
@@ -58,7 +61,10 @@ async fn the_jwks_route_serves_public_members_only_with_its_media_type() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
-    assert_eq!(res.headers()[header::CONTENT_TYPE], "application/jwk-set+json");
+    assert_eq!(
+        res.headers()[header::CONTENT_TYPE],
+        "application/jwk-set+json"
+    );
     let bytes = http_body_util::BodyExt::collect(res.into_body())
         .await
         .unwrap()
@@ -80,7 +86,10 @@ async fn health_is_served_unauthenticated_with_the_op_off() {
     let f = fixture().await;
     let res = get(&f.app, "/.well-known/health").await;
     assert_eq!(res.status(), StatusCode::OK);
-    assert_eq!(res.headers()[header::CONTENT_TYPE], "application/health+json");
+    assert_eq!(
+        res.headers()[header::CONTENT_TYPE],
+        "application/health+json"
+    );
     let bytes = http_body_util::BodyExt::collect(res.into_body())
         .await
         .unwrap()
@@ -131,7 +140,10 @@ async fn an_unimplemented_name_is_404_and_the_bare_forms_too() {
 #[tokio::test]
 async fn the_op_off_pod_answers_404_for_both_documents_but_still_refuses_writes() {
     let f = fixture().await;
-    for path in ["/.well-known/openid-configuration", "/.well-known/jwks.json"] {
+    for path in [
+        "/.well-known/openid-configuration",
+        "/.well-known/jwks.json",
+    ] {
         let (status, _) = get_json(&f.app, path).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
     }
@@ -144,7 +156,10 @@ async fn the_op_off_pod_answers_404_for_both_documents_but_still_refuses_writes(
 #[tokio::test]
 async fn the_op_on_pod_refuses_writes_too() {
     let (f, op, p) = fixture_with_op().await;
-    every_write_is_405(&f, |b, method, path| op_credentials(&f, &op, b, method, path)).await;
+    every_write_is_405(&f, |b, method, path| {
+        op_credentials(&f, &op, b, method, path)
+    })
+    .await;
     std::fs::remove_file(&p).ok();
 }
 
@@ -158,11 +173,7 @@ async fn the_op_on_pod_refuses_writes_too() {
 /// on), so what is measured is the router's refusal, not authentication's.
 async fn every_write_is_405(
     f: &Fixture,
-    credentials: impl Fn(
-        axum::http::request::Builder,
-        &str,
-        &str,
-    ) -> axum::http::request::Builder,
+    credentials: impl Fn(axum::http::request::Builder, &str, &str) -> axum::http::request::Builder,
 ) {
     for path in [
         "/.well-known/oauth-authorization-server",
@@ -178,7 +189,11 @@ async fn every_write_is_405(
                 .body(Body::from("<#a> <http://schema.org/name> \"x\" ."))
                 .unwrap();
             let res = f.app.clone().oneshot(req).await.unwrap();
-            assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED, "{method} {path}");
+            assert_eq!(
+                res.status(),
+                StatusCode::METHOD_NOT_ALLOWED,
+                "{method} {path}"
+            );
         }
     }
 }
@@ -244,7 +259,9 @@ async fn the_served_jwks_is_what_this_pods_verifier_parses() {
     .await
     .expect("discovery is served over a real socket");
     let discovery: serde_json::Value = serde_json::from_str(&discovery_body).unwrap();
-    let jwks_uri = discovery["jwks_uri"].as_str().expect("discovery names a jwks_uri");
+    let jwks_uri = discovery["jwks_uri"]
+        .as_str()
+        .expect("discovery names a jwks_uri");
     let jwks_path = jwks_uri
         .strip_prefix("https://pod.toph.so")
         .expect("the jwks_uri is at the configured base");
@@ -312,6 +329,10 @@ async fn the_acceptance_round_trip_a_self_minted_token_authenticates() {
         )
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::CREATED, "the pod accepts its own token");
+    assert_eq!(
+        res.status(),
+        StatusCode::CREATED,
+        "the pod accepts its own token"
+    );
     std::fs::remove_file(&p).ok();
 }

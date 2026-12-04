@@ -64,12 +64,24 @@ impl Codes {
         if map.len() >= MAX_CODES {
             map.retain(|_, e| !expired(e.issued, now));
             if map.len() >= MAX_CODES {
-                if let Some(oldest) = map.iter().min_by_key(|(_, e)| e.issued).map(|(k, _)| k.clone()) {
+                if let Some(oldest) = map
+                    .iter()
+                    .min_by_key(|(_, e)| e.issued)
+                    .map(|(k, _)| k.clone())
+                {
                     map.remove(&oldest);
                 }
             }
         }
-        map.insert(code.clone(), Entry { grant, issued: now, redeemed: false, chain: None });
+        map.insert(
+            code.clone(),
+            Entry {
+                grant,
+                issued: now,
+                redeemed: false,
+                chain: None,
+            },
+        );
         code
     }
 
@@ -81,7 +93,9 @@ impl Codes {
                 map.remove(code);
                 Redemption::Unknown
             }
-            Some(e) if e.redeemed => Redemption::Replayed { chain: e.chain.clone() },
+            Some(e) if e.redeemed => Redemption::Replayed {
+                chain: e.chain.clone(),
+            },
             Some(e) => {
                 e.redeemed = true;
                 Redemption::Fresh(e.grant.clone())
@@ -132,14 +146,22 @@ mod tests {
         let code = codes.issue(grant(), t0());
         assert_eq!(codes.redeem(&code, t0()), Redemption::Fresh(grant()));
         codes.started_chain(&code, "chain-1");
-        assert_eq!(codes.redeem(&code, t0()), Redemption::Replayed { chain: Some("chain-1".into()) });
+        assert_eq!(
+            codes.redeem(&code, t0()),
+            Redemption::Replayed {
+                chain: Some("chain-1".into())
+            }
+        );
     }
 
     #[test]
     fn a_code_issued_61_seconds_ago_is_unknown() {
         let codes = Codes::default();
         let code = codes.issue(grant(), t0());
-        assert_eq!(codes.redeem(&code, t0() + Duration::from_secs(61)), Redemption::Unknown);
+        assert_eq!(
+            codes.redeem(&code, t0() + Duration::from_secs(61)),
+            Redemption::Unknown
+        );
         assert_eq!(codes.redeem("never issued", t0()), Redemption::Unknown);
     }
 
@@ -151,6 +173,10 @@ mod tests {
             codes.issue(grant(), t0() + Duration::from_millis(i));
         }
         assert_eq!(codes.held(), MAX_CODES);
-        assert_eq!(codes.redeem(&first, t0()), Redemption::Unknown, "the oldest went");
+        assert_eq!(
+            codes.redeem(&first, t0()),
+            Redemption::Unknown,
+            "the oldest went"
+        );
     }
 }

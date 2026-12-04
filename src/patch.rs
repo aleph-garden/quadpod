@@ -168,11 +168,31 @@ impl Patch {
         // name, so walking them first is what makes an unbound variable in the
         // other two detectable rather than silently fresh.
         let mut names = Renumber::default();
-        let conditions = patterns(&quads, conditions_formula.as_ref(), &mut names, Binding::Bind)?;
-        let deletions = patterns(&quads, deletions_formula.as_ref(), &mut names, Binding::Lookup)?;
-        let insertions = patterns(&quads, insertions_formula.as_ref(), &mut names, Binding::Lookup)?;
+        let conditions = patterns(
+            &quads,
+            conditions_formula.as_ref(),
+            &mut names,
+            Binding::Bind,
+        )?;
+        let deletions = patterns(
+            &quads,
+            deletions_formula.as_ref(),
+            &mut names,
+            Binding::Lookup,
+        )?;
+        let insertions = patterns(
+            &quads,
+            insertions_formula.as_ref(),
+            &mut names,
+            Binding::Lookup,
+        )?;
 
-        Ok(Self { conditions, deletions, insertions, variables: names.len() })
+        Ok(Self {
+            conditions,
+            deletions,
+            insertions,
+            variables: names.len(),
+        })
     }
 
     pub fn conditions(&self) -> &[Pattern] {
@@ -247,7 +267,9 @@ fn patch_subject(quads: &[N3Quad]) -> Result<N3Term, PatchError> {
     match found.as_slice() {
         [one] => Ok((*one).clone()),
         [] => Err(PatchError::Shape("no solid:InsertDeletePatch resource")),
-        _ => Err(PatchError::Shape("more than one solid:InsertDeletePatch resource")),
+        _ => Err(PatchError::Shape(
+            "more than one solid:InsertDeletePatch resource",
+        )),
     }
 }
 
@@ -280,7 +302,9 @@ fn formula(
     match found.as_slice() {
         [] => Ok(None),
         [N3Term::BlankNode(b)] if names_a_formula(quads, b) => Ok(Some(b.clone())),
-        [_] => Err(PatchError::Shape("a formula predicate whose object is not a formula")),
+        [_] => Err(PatchError::Shape(
+            "a formula predicate whose object is not a formula",
+        )),
         _ => Err(PatchError::Shape("more than one of a formula predicate")),
     }
 }
@@ -462,7 +486,10 @@ mod tests {
             lit("new"),
             "the inserts formula must not have been merged with the others"
         );
-        assert_eq!(patch.insertions()[0].predicate, named("http://example.org/email"));
+        assert_eq!(
+            patch.insertions()[0].predicate,
+            named("http://example.org/email")
+        );
     }
 
     // §6.1: the client's spelling never leaves this module. Asserted on the
@@ -542,7 +569,10 @@ mod tests {
 
     #[test]
     fn a_body_that_is_not_n3_is_a_syntax_error() {
-        assert!(matches!(p("this is not N3 {{{"), Err(PatchError::Syntax(_))));
+        assert!(matches!(
+            p("this is not N3 {{{"),
+            Err(PatchError::Syntax(_))
+        ));
     }
 
     // §5.1's refusals, each `422`.
@@ -708,16 +738,25 @@ mod tests {
     #[test]
     fn a_literal_reserved_iri_is_refused() {
         for body in [
-            format!("{PREFIXES}_:patch a solid:InsertDeletePatch ;\n\
-                       solid:inserts {{ <urn:quadpod:res:1> ex:x \"1\" . }} .\n"),
-            format!("{PREFIXES}_:patch a solid:InsertDeletePatch ;\n\
-                       solid:inserts {{ <> ex:x <urn:quadpod:sys:evil> . }} .\n"),
-            format!("{PREFIXES}_:patch a solid:InsertDeletePatch ;\n\
+            format!(
+                "{PREFIXES}_:patch a solid:InsertDeletePatch ;\n\
+                       solid:inserts {{ <urn:quadpod:res:1> ex:x \"1\" . }} .\n"
+            ),
+            format!(
+                "{PREFIXES}_:patch a solid:InsertDeletePatch ;\n\
+                       solid:inserts {{ <> ex:x <urn:quadpod:sys:evil> . }} .\n"
+            ),
+            format!(
+                "{PREFIXES}_:patch a solid:InsertDeletePatch ;\n\
                        solid:where {{ <URN:QUADPOD:res:1> ex:x \"1\" . }} ;\n\
-                       solid:inserts {{ <> ex:y \"2\" . }} .\n"),
+                       solid:inserts {{ <> ex:y \"2\" . }} .\n"
+            ),
         ] {
             assert!(
-                matches!(Patch::parse(body.as_bytes(), BASE), Err(PatchError::Reserved)),
+                matches!(
+                    Patch::parse(body.as_bytes(), BASE),
+                    Err(PatchError::Reserved)
+                ),
                 "must refuse: {body}"
             );
         }
@@ -752,10 +791,15 @@ mod tests {
                solid:inserts {{ <> ex:nickname \"Charlie\" . }} .\n"
         ))
         .unwrap();
-        let triples = creatable.ground_insertions().expect("no conditions, so ground");
+        let triples = creatable
+            .ground_insertions()
+            .expect("no conditions, so ground");
         assert_eq!(triples.len(), 1);
         assert_eq!(triples[0].subject, NamedNode::new(BASE).unwrap().into());
-        assert_eq!(triples[0].object, Literal::new_simple_literal("Charlie").into());
+        assert_eq!(
+            triples[0].object,
+            Literal::new_simple_literal("Charlie").into()
+        );
 
         // A condition means a match is required, and against an absent
         // resource that is a 409 rather than a creation.
@@ -775,7 +819,12 @@ mod tests {
     use crate::wac::AccessModes;
 
     fn modes(read: bool, write: bool, append: bool) -> AccessModes {
-        AccessModes { read, write, append, control: false }
+        AccessModes {
+            read,
+            write,
+            append,
+            control: false,
+        }
     }
 
     // §5.3.1's operation mapping. The insert-only row is the one the whole
@@ -788,7 +837,14 @@ mod tests {
         ))
         .unwrap()
         .required_modes();
-        assert_eq!(insert_only, RequiredModes { read: false, append: true, write: false });
+        assert_eq!(
+            insert_only,
+            RequiredModes {
+                read: false,
+                append: true,
+                write: false
+            }
+        );
 
         let with_conditions = p(&format!(
             "{PREFIXES}_:patch a solid:InsertDeletePatch ;\n\
@@ -797,7 +853,14 @@ mod tests {
         ))
         .unwrap()
         .required_modes();
-        assert_eq!(with_conditions, RequiredModes { read: true, append: true, write: false });
+        assert_eq!(
+            with_conditions,
+            RequiredModes {
+                read: true,
+                append: true,
+                write: false
+            }
+        );
 
         let with_deletions = p(&format!(
             "{PREFIXES}_:patch a solid:InsertDeletePatch ;\n\
@@ -806,7 +869,14 @@ mod tests {
         ))
         .unwrap()
         .required_modes();
-        assert_eq!(with_deletions, RequiredModes { read: true, append: false, write: true });
+        assert_eq!(
+            with_deletions,
+            RequiredModes {
+                read: true,
+                append: false,
+                write: true
+            }
+        );
     }
 
     // The conformance table in §9: a caller holding Append alone may run an
@@ -815,18 +885,46 @@ mod tests {
     // gate that always says no each pass one half.
     #[test]
     fn satisfied_by_reads_the_held_modes_exactly() {
-        let insert_only = RequiredModes { read: false, append: true, write: false };
-        assert!(insert_only.satisfied_by(modes(false, false, true)), "Append alone suffices");
-        assert!(insert_only.satisfied_by(modes(false, true, false)), "Write subsumes Append");
-        assert!(!insert_only.satisfied_by(modes(true, false, false)), "Read alone does not");
+        let insert_only = RequiredModes {
+            read: false,
+            append: true,
+            write: false,
+        };
         assert!(
-            !insert_only.satisfied_by(AccessModes { read: false, write: false, append: false, control: true }),
+            insert_only.satisfied_by(modes(false, false, true)),
+            "Append alone suffices"
+        );
+        assert!(
+            insert_only.satisfied_by(modes(false, true, false)),
+            "Write subsumes Append"
+        );
+        assert!(
+            !insert_only.satisfied_by(modes(true, false, false)),
+            "Read alone does not"
+        );
+        assert!(
+            !insert_only.satisfied_by(AccessModes {
+                read: false,
+                write: false,
+                append: false,
+                control: true
+            }),
             "Control grants ACL access and nothing else"
         );
 
-        let deleting = RequiredModes { read: true, append: false, write: true };
+        let deleting = RequiredModes {
+            read: true,
+            append: false,
+            write: true,
+        };
         assert!(deleting.satisfied_by(modes(true, true, false)));
-        assert!(!deleting.satisfied_by(modes(false, true, false)), "Write without Read is not enough");
-        assert!(!deleting.satisfied_by(modes(true, false, true)), "Append is not Write");
+        assert!(
+            !deleting.satisfied_by(modes(false, true, false)),
+            "Write without Read is not enough"
+        );
+        assert!(
+            !deleting.satisfied_by(modes(true, false, true)),
+            "Append is not Write"
+        );
     }
 }

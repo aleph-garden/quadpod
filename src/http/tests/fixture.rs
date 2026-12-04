@@ -2,15 +2,19 @@
 //! imports they all need: a sibling gets both from `use super::fixture::*`.
 
 pub(super) use super::super::*;
+pub(super) use crate::auth::testsupport::{TestClient, TestIdp};
+pub(super) use crate::auth::StaticWebIdIssuers;
+pub(super) use crate::{
+    auth::StaticJwksResolver,
+    space::{ContainerUrl, StorageSpace},
+    store::OxigraphStore,
+};
 pub(super) use axum::body::Body;
-pub(super) use axum::http::{Request, StatusCode, header};
-pub(super) use tower::ServiceExt;
+pub(super) use axum::http::{header, Request, StatusCode};
 pub(super) use std::sync::Arc;
 pub(super) use std::time::{SystemTime, UNIX_EPOCH};
 pub(super) use tokio::time::{timeout, Duration};
-pub(super) use crate::{space::{ContainerUrl, StorageSpace}, store::OxigraphStore, auth::StaticJwksResolver};
-pub(super) use crate::auth::testsupport::{TestClient, TestIdp};
-pub(super) use crate::auth::StaticWebIdIssuers;
+pub(super) use tower::ServiceExt;
 
 pub(super) const OWNER: &str = "https://alice.example/card#me";
 
@@ -41,15 +45,25 @@ pub(super) async fn fixture() -> Fixture {
 }
 
 pub(super) async fn fixture_with_body_limit(max_body_bytes: usize) -> Fixture {
-    fixture_with_blobs(Arc::new(crate::blob::ObjectStoreBlobs::in_memory()), max_body_bytes).await
+    fixture_with_blobs(
+        Arc::new(crate::blob::ObjectStoreBlobs::in_memory()),
+        max_body_bytes,
+    )
+    .await
 }
 
 /// Like [`fixture`], but with a caller-chosen `BlobStore`, for a fixture whose blob
 /// backend is failing (see `a_blob_backend_outage_answers_500_not_400`).
-pub(super) async fn fixture_with_blobs(blobs: Arc<dyn crate::blob::BlobStore>, max_body_bytes: usize) -> Fixture {
+pub(super) async fn fixture_with_blobs(
+    blobs: Arc<dyn crate::blob::BlobStore>,
+    max_body_bytes: usize,
+) -> Fixture {
     fixture_with_store_and_blobs(
-        Arc::new(OxigraphStore::in_memory().unwrap()), blobs, max_body_bytes,
-    ).await
+        Arc::new(OxigraphStore::in_memory().unwrap()),
+        blobs,
+        max_body_bytes,
+    )
+    .await
 }
 
 /// Like [`fixture_with_blobs`], but with a caller-chosen `SparqlStore`
@@ -61,10 +75,17 @@ pub(super) async fn fixture_with_store_and_blobs(
     max_body_bytes: usize,
 ) -> Fixture {
     let space = StorageSpace::new("https://pod.toph.so/").unwrap();
-    crate::container::provision_root(store.as_ref(), &space.root()).await.unwrap();
+    crate::container::provision_root(store.as_ref(), &space.root())
+        .await
+        .unwrap();
     crate::wac::provision::provision_root_acl(
-        store.as_ref(), &space, &NamedNode::new(OWNER).unwrap(), false,
-    ).await.unwrap();
+        store.as_ref(),
+        &space,
+        &NamedNode::new(OWNER).unwrap(),
+        false,
+    )
+    .await
+    .unwrap();
 
     let idp = TestIdp::new();
     let client = TestClient::new();
@@ -86,11 +107,22 @@ pub(super) async fn fixture_with_store_and_blobs(
         max_body_bytes,
         op_keys: None,
         account: Arc::new(AccountState::new(
-            NamedNode::new(OWNER).unwrap(), crate::account::Setup::closed(), space.root().graph_iri(),
+            NamedNode::new(OWNER).unwrap(),
+            crate::account::Setup::closed(),
+            space.root().graph_iri(),
         )),
     };
     Fixture {
-        app: router(state.clone()), state, events, store, blobs, space, replay, max_body_bytes, idp, client,
+        app: router(state.clone()),
+        state,
+        events,
+        store,
+        blobs,
+        space,
+        replay,
+        max_body_bytes,
+        idp,
+        client,
     }
 }
 
@@ -136,14 +168,22 @@ pub(super) async fn fixture_with_op() -> (Fixture, Arc<crate::op::KeySet>, std::
 }
 
 /// A clock a test moves by hand, and the reader the pages call.
-pub(super) fn test_clock(at: SystemTime) -> (Arc<std::sync::Mutex<SystemTime>>, crate::http::account::Clock) {
+pub(super) fn test_clock(
+    at: SystemTime,
+) -> (
+    Arc<std::sync::Mutex<SystemTime>>,
+    crate::http::account::Clock,
+) {
     let now = Arc::new(std::sync::Mutex::new(at));
     let read = now.clone();
     (now, Arc::new(move || *read.lock().unwrap()))
 }
 
 pub(super) fn now_unix() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
 }
 
 impl Fixture {
@@ -164,7 +204,9 @@ impl Fixture {
         method: &str,
         path: &str,
     ) -> axum::http::request::Builder {
-        let at = self.idp.mint_access_token(webid, &self.client.jkt(), now_unix() + 3600);
+        let at = self
+            .idp
+            .mint_access_token(webid, &self.client.jkt(), now_unix() + 3600);
         let htu = format!("https://pod.toph.so{path}");
         let jti = uuid::Uuid::new_v4().to_string();
         let proof = self.client.mint_dpop(&htu, method, now_unix(), &jti);
@@ -181,39 +223,75 @@ impl Fixture {
 
     /// A request whose URI carries a query string. The DPoP proof is
     /// signed for the bare path, because `htu` excludes the query.
-    pub(super) fn owner_request_query(&self, method: &str, path: &str, query: &str)
-        -> axum::http::request::Builder
-    {
-        let b = Request::builder().method(method).uri(format!("{path}?{query}"));
+    pub(super) fn owner_request_query(
+        &self,
+        method: &str,
+        path: &str,
+        query: &str,
+    ) -> axum::http::request::Builder {
+        let b = Request::builder()
+            .method(method)
+            .uri(format!("{path}?{query}"));
         self.sign(b, OWNER, method, path)
     }
 
     pub(super) async fn put_turtle(&self, path: &str, ttl: &str) {
-        let res = self.app.clone().oneshot(self.owner_request("PUT", path)
-            .header(header::CONTENT_TYPE, "text/turtle")
-            .body(Body::from(ttl.to_owned())).unwrap()).await.unwrap();
+        let res = self
+            .app
+            .clone()
+            .oneshot(
+                self.owner_request("PUT", path)
+                    .header(header::CONTENT_TYPE, "text/turtle")
+                    .body(Body::from(ttl.to_owned()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::CREATED, "PUT {path}");
     }
 
     pub(super) async fn get_turtle(&self, path: &str) -> String {
-        let res = self.app.clone().oneshot(self.owner_request("GET", path)
-            .header(header::ACCEPT, "text/turtle")
-            .body(Body::empty()).unwrap()).await.unwrap();
+        let res = self
+            .app
+            .clone()
+            .oneshot(
+                self.owner_request("GET", path)
+                    .header(header::ACCEPT, "text/turtle")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::OK, "GET {path}");
-        let b = http_body_util::BodyExt::collect(res.into_body()).await.unwrap().to_bytes();
+        let b = http_body_util::BodyExt::collect(res.into_body())
+            .await
+            .unwrap()
+            .to_bytes();
         String::from_utf8(b.to_vec()).unwrap()
     }
 
     pub(super) async fn put_blob(&self, path: &str, ct: &str, body: &'static [u8]) {
-        let res = self.app.clone().oneshot(self.owner_request("PUT", path)
-            .header(header::CONTENT_TYPE, ct)
-            .body(Body::from(body)).unwrap()).await.unwrap();
+        let res = self
+            .app
+            .clone()
+            .oneshot(
+                self.owner_request("PUT", path)
+                    .header(header::CONTENT_TYPE, ct)
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::CREATED, "PUT {path}");
     }
 
     pub(super) async fn etag_of(&self, path: &str) -> String {
-        let res = self.app.clone().oneshot(self.owner_request("GET", path)
-            .body(Body::empty()).unwrap()).await.unwrap();
+        let res = self
+            .app
+            .clone()
+            .oneshot(self.owner_request("GET", path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
         res.headers()[header::ETAG].to_str().unwrap().to_owned()
     }
 
@@ -232,7 +310,9 @@ impl Fixture {
 
     /// What is stored at `path`, straight from the store.
     pub(super) async fn stored(&self, path: &str) -> Option<Vec<oxigraph::model::Triple>> {
-        crate::resource::get_rdf(self.store.as_ref(), &self.url(path)).await.unwrap()
+        crate::resource::get_rdf(self.store.as_ref(), &self.url(path))
+            .await
+            .unwrap()
     }
 
     /// A second app over the same store, authenticating `webid` as well.
@@ -263,7 +343,10 @@ impl Fixture {
 }
 
 pub(super) async fn body_string(res: axum::response::Response) -> String {
-    let b = http_body_util::BodyExt::collect(res.into_body()).await.unwrap().to_bytes();
+    let b = http_body_util::BodyExt::collect(res.into_body())
+        .await
+        .unwrap()
+        .to_bytes();
     String::from_utf8_lossy(&b).into_owned()
 }
 
@@ -272,28 +355,45 @@ pub(super) const TRIPLE_TERM_TTL: &str =
 
 pub(super) const DIRECTIONAL_TTL: &str = "<#it> <http://e/p> \"hi\"@en--ltr .";
 
-pub(super) async fn put_versioned(f: &Fixture, path: &str, ct: &str, ttl: &'static str)
-    -> axum::response::Response
-{
-    let req = f.owner_request("PUT", path)
+pub(super) async fn put_versioned(
+    f: &Fixture,
+    path: &str,
+    ct: &str,
+    ttl: &'static str,
+) -> axum::response::Response {
+    let req = f
+        .owner_request("PUT", path)
         .header(header::CONTENT_TYPE, ct)
-        .body(Body::from(ttl)).unwrap();
+        .body(Body::from(ttl))
+        .unwrap();
     f.app.clone().oneshot(req).await.unwrap()
 }
 
-pub(super) async fn get_accepting(f: &Fixture, path: &str, accept: &str) -> axum::response::Response {
-    let req = f.owner_request("GET", path)
+pub(super) async fn get_accepting(
+    f: &Fixture,
+    path: &str,
+    accept: &str,
+) -> axum::response::Response {
+    let req = f
+        .owner_request("GET", path)
         .header(header::ACCEPT, accept)
-        .body(Body::empty()).unwrap();
+        .body(Body::empty())
+        .unwrap();
     f.app.clone().oneshot(req).await.unwrap()
 }
 
 /// Write `body` as the ACL of `subject_path` and return the response.
-pub(super) async fn put_acl(f: &Fixture, subject_path: &str, body: &str) -> axum::response::Response {
+pub(super) async fn put_acl(
+    f: &Fixture,
+    subject_path: &str,
+    body: &str,
+) -> axum::response::Response {
     let path = format!("/.aux{subject_path}.acl");
-    let req = f.owner_request("PUT", &path)
+    let req = f
+        .owner_request("PUT", &path)
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(body.to_owned())).unwrap();
+        .body(Body::from(body.to_owned()))
+        .unwrap();
     f.app.clone().oneshot(req).await.unwrap()
 }
 
@@ -307,16 +407,22 @@ pub(super) struct FailingBlobs;
 
 #[async_trait::async_trait]
 impl crate::blob::BlobStore for FailingBlobs {
-    async fn put(&self, _: &crate::blob::BlobKey, _: bytes::Bytes)
-        -> Result<(), crate::blob::BlobError> {
+    async fn put(
+        &self,
+        _: &crate::blob::BlobKey,
+        _: bytes::Bytes,
+    ) -> Result<(), crate::blob::BlobError> {
         Err(crate::blob::BlobError::Backend("disk on fire".into()))
     }
-    async fn get(&self, _: &crate::blob::BlobKey)
-        -> Result<Option<bytes::Bytes>, crate::blob::BlobError> {
+    async fn get(
+        &self,
+        _: &crate::blob::BlobKey,
+    ) -> Result<Option<bytes::Bytes>, crate::blob::BlobError> {
         Err(crate::blob::BlobError::Backend("disk on fire".into()))
     }
-    async fn delete(&self, _: &crate::blob::BlobKey)
-        -> Result<(), crate::blob::BlobError> { Ok(()) }
+    async fn delete(&self, _: &crate::blob::BlobKey) -> Result<(), crate::blob::BlobError> {
+        Ok(())
+    }
 }
 
 /// A `SparqlStore` that delegates to a real in-memory store until
@@ -331,7 +437,10 @@ pub(super) struct FailingStore {
 
 impl FailingStore {
     pub(super) fn new(inner: OxigraphStore) -> Self {
-        Self { inner, armed: std::sync::atomic::AtomicBool::new(false) }
+        Self {
+            inner,
+            armed: std::sync::atomic::AtomicBool::new(false),
+        }
     }
     pub(super) fn arm(&self) {
         self.armed.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -342,7 +451,9 @@ impl FailingStore {
 impl crate::store::SparqlStore for FailingStore {
     async fn update(&self, sparql: &str) -> Result<(), crate::store::StoreError> {
         if self.armed.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(crate::store::StoreError::Backend("store backend outage".into()));
+            return Err(crate::store::StoreError::Backend(
+                "store backend outage".into(),
+            ));
         }
         self.inner.update(sparql).await
     }
@@ -358,9 +469,10 @@ impl crate::store::SparqlStore for FailingStore {
     fn rdf_version(&self) -> crate::rdf::RdfVersion {
         self.inner.rdf_version()
     }
-    async fn query_solutions(&self, sparql: &str)
-        -> Result<Vec<oxigraph::sparql::QuerySolution>, crate::store::StoreError>
-    {
+    async fn query_solutions(
+        &self,
+        sparql: &str,
+    ) -> Result<Vec<oxigraph::sparql::QuerySolution>, crate::store::StoreError> {
         self.inner.query_solutions(sparql).await
     }
 }
@@ -373,7 +485,14 @@ pub(super) fn patch_body(inner: &str) -> String {
 }
 
 pub(super) async fn patch_n3(f: &Fixture, path: &str, inner: &str) -> axum::response::Response {
-    f.app.clone().oneshot(f.owner_request("PATCH", path)
-        .header(header::CONTENT_TYPE, "text/n3")
-        .body(Body::from(patch_body(inner))).unwrap()).await.unwrap()
+    f.app
+        .clone()
+        .oneshot(
+            f.owner_request("PATCH", path)
+                .header(header::CONTENT_TYPE, "text/n3")
+                .body(Body::from(patch_body(inner)))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
 }

@@ -28,9 +28,13 @@ async fn a_directional_literal_needs_a_declaration() {
     let undeclared = put_versioned(&f, "/a", "text/turtle", DIRECTIONAL_TTL).await;
     assert_eq!(undeclared.status(), StatusCode::BAD_REQUEST);
 
-    let declared =
-        put_versioned(&f, "/b", "text/turtle;version=1.2-basic", DIRECTIONAL_TTL).await;
-    assert_eq!(declared.status(), StatusCode::CREATED, "{}", declared.status());
+    let declared = put_versioned(&f, "/b", "text/turtle;version=1.2-basic", DIRECTIONAL_TTL).await;
+    assert_eq!(
+        declared.status(),
+        StatusCode::CREATED,
+        "{}",
+        declared.status()
+    );
 }
 
 /// §6: an unrecognised label is not a silent fallback to 1.1, a client
@@ -40,9 +44,12 @@ async fn a_directional_literal_needs_a_declaration() {
 async fn an_unknown_version_label_is_a_415() {
     let f = fixture().await;
     let res = put_versioned(
-        &f, "/foo", "text/turtle;version=1.3",
+        &f,
+        "/foo",
+        "text/turtle;version=1.3",
         "<#it> <http://schema.org/name> \"Toph\" .",
-    ).await;
+    )
+    .await;
     assert_eq!(res.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
 }
 
@@ -53,20 +60,26 @@ async fn an_unknown_version_label_is_a_415() {
 #[tokio::test]
 async fn writing_below_a_resources_version_is_a_409() {
     let f = fixture().await;
-    let created =
-        put_versioned(&f, "/foo", "text/turtle;version=1.2", TRIPLE_TERM_TTL).await;
+    let created = put_versioned(&f, "/foo", "text/turtle;version=1.2", TRIPLE_TERM_TTL).await;
     assert_eq!(created.status(), StatusCode::CREATED);
 
     let clobber = put_versioned(
-        &f, "/foo", "text/turtle", "<#it> <http://schema.org/name> \"Toph\" .",
-    ).await;
+        &f,
+        "/foo",
+        "text/turtle",
+        "<#it> <http://schema.org/name> \"Toph\" .",
+    )
+    .await;
     assert_eq!(clobber.status(), StatusCode::CONFLICT);
 }
 
 fn links_of(res: &axum::response::Response) -> String {
-    res.headers().get_all(header::LINK).iter()
+    res.headers()
+        .get_all(header::LINK)
+        .iter()
         .map(|v| v.to_str().unwrap().to_owned())
-        .collect::<Vec<_>>().join(", ")
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// §5: a 1.1 client gets the projection, a `200`, and is told both what
@@ -75,13 +88,18 @@ fn links_of(res: &axum::response::Response) -> String {
 async fn a_1_1_read_of_a_1_2_resource_says_what_it_served() {
     let f = fixture().await;
     assert_eq!(
-        put_versioned(&f, "/foo", "text/turtle;version=1.2", TRIPLE_TERM_TTL).await.status(),
+        put_versioned(&f, "/foo", "text/turtle;version=1.2", TRIPLE_TERM_TTL)
+            .await
+            .status(),
         StatusCode::CREATED,
     );
 
     let res = get_accepting(&f, "/foo", "text/turtle").await;
     assert_eq!(res.status(), StatusCode::OK);
-    assert_eq!(res.headers()[header::CONTENT_TYPE], "text/turtle;version=1.1");
+    assert_eq!(
+        res.headers()[header::CONTENT_TYPE],
+        "text/turtle;version=1.1"
+    );
     let link = links_of(&res);
     assert!(
         link.contains("rel=\"alternate\"") && link.contains("version=1.2"),
@@ -114,8 +132,14 @@ async fn asking_for_1_2_gets_the_triple_term() {
 
     let res = get_accepting(&f, "/foo", "text/turtle;version=1.2").await;
     assert_eq!(res.status(), StatusCode::OK);
-    assert_eq!(res.headers()[header::CONTENT_TYPE], "text/turtle;version=1.2");
-    assert!(body_string(res).await.contains("<<("), "the triple term must be present");
+    assert_eq!(
+        res.headers()[header::CONTENT_TYPE],
+        "text/turtle;version=1.2"
+    );
+    assert!(
+        body_string(res).await.contains("<<("),
+        "the triple term must be present"
+    );
 }
 
 /// A plain RDF 1.1 resource is byte-identical to what it was before this
@@ -125,7 +149,8 @@ async fn asking_for_1_2_gets_the_triple_term() {
 #[tokio::test]
 async fn an_ordinary_resource_carries_no_version_parameter() {
     let f = fixture().await;
-    f.put_turtle("/foo", "<#it> <http://schema.org/name> \"Toph\" .").await;
+    f.put_turtle("/foo", "<#it> <http://schema.org/name> \"Toph\" .")
+        .await;
 
     let res = get_accepting(&f, "/foo", "text/turtle").await;
     assert_eq!(res.headers()[header::CONTENT_TYPE], "text/turtle");
@@ -147,11 +172,19 @@ async fn the_two_versions_do_not_share_an_etag() {
 #[tokio::test]
 async fn a_put_carrying_a_triple_term_is_a_400() {
     let f = fixture().await;
-    let res = f.app.clone().oneshot(f.owner_request("PUT", "/foo")
-        .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(
-            "<http://e/s> <http://e/p> <<( <http://e/a> <http://e/b> <http://e/c> )>> ."
-        )).unwrap()).await.unwrap();
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("PUT", "/foo")
+                .header(header::CONTENT_TYPE, "text/turtle")
+                .body(Body::from(
+                    "<http://e/s> <http://e/p> <<( <http://e/a> <http://e/b> <http://e/c> )>> .",
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 }
 
@@ -162,10 +195,15 @@ async fn a_put_carrying_a_triple_term_is_a_400() {
 #[tokio::test]
 async fn a_patch_carrying_a_triple_term_is_a_400() {
     let f = fixture().await;
-    f.put_turtle("/profile", "<#me> <http://example.org/email> \"old\" .").await;
+    f.put_turtle("/profile", "<#me> <http://example.org/email> \"old\" .")
+        .await;
 
-    let res = patch_n3(&f, "/profile",
+    let res = patch_n3(
+        &f,
+        "/profile",
         "_:patch a solid:InsertDeletePatch ;\n\
-           solid:inserts { <> ex:x <<( <http://e/a> <http://e/b> <http://e/c> )>> . } .\n").await;
+           solid:inserts { <> ex:x <<( <http://e/a> <http://e/b> <http://e/c> )>> . } .\n",
+    )
+    .await;
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 }

@@ -136,7 +136,10 @@ mod tests {
         let cfg = AuthConfig::default();
         let replay = InMemoryJtiReplayStore::new();
         let deps = AuthDeps {
-            resolver: &resolver, webid_verifier: &webids, config: &cfg, replay: &replay,
+            resolver: &resolver,
+            webid_verifier: &webids,
+            config: &cfg,
+            replay: &replay,
         };
         let agent = authenticate(None, None, "GET", "https://pod.toph.so/foo", deps, 1_000)
             .await
@@ -160,7 +163,10 @@ mod tests {
         let proof = client.mint_dpop("https://pod.toph.so/foo", "GET", 1_000, "jti-x");
         let replay = InMemoryJtiReplayStore::new();
         let deps = AuthDeps {
-            resolver: &resolver, webid_verifier: &webids, config: &cfg, replay: &replay,
+            resolver: &resolver,
+            webid_verifier: &webids,
+            config: &cfg,
+            replay: &replay,
         };
         let agent = authenticate(
             Some(&format!("DPoP {at}")),
@@ -189,7 +195,10 @@ mod tests {
         );
         let replay = InMemoryJtiReplayStore::new();
         let deps = AuthDeps {
-            resolver: &resolver, webid_verifier: &webids, config: &cfg, replay: &replay,
+            resolver: &resolver,
+            webid_verifier: &webids,
+            config: &cfg,
+            replay: &replay,
         };
         assert!(authenticate(
             Some(&format!("DPoP {at}")),
@@ -220,15 +229,29 @@ mod tests {
                 &client.jkt(),
                 9_999_999_999,
             );
-            let proof =
-                client.mint_dpop("https://pod.toph.so/foo", "GET", 1_000, &format!("jti-{spelling}"));
+            let proof = client.mint_dpop(
+                "https://pod.toph.so/foo",
+                "GET",
+                1_000,
+                &format!("jti-{spelling}"),
+            );
             let replay = InMemoryJtiReplayStore::new();
             let deps = AuthDeps {
-                resolver: &resolver, webid_verifier: &webids, config: &cfg, replay: &replay,
+                resolver: &resolver,
+                webid_verifier: &webids,
+                config: &cfg,
+                replay: &replay,
             };
-            let agent = authenticate(Some(&format!("{spelling} {at}")), Some(&proof), "GET",
-                "https://pod.toph.so/foo", deps, 1_010).await
-                .unwrap_or_else(|e| panic!("scheme spelled {spelling:?} must authenticate: {e}"));
+            let agent = authenticate(
+                Some(&format!("{spelling} {at}")),
+                Some(&proof),
+                "GET",
+                "https://pod.toph.so/foo",
+                deps,
+                1_010,
+            )
+            .await
+            .unwrap_or_else(|e| panic!("scheme spelled {spelling:?} must authenticate: {e}"));
             assert_eq!(agent, Agent::WebId("https://alice.example/card#me".into()));
         }
     }
@@ -253,12 +276,24 @@ mod tests {
             let proof = client.mint_dpop("https://pod.toph.so/foo", "GET", 1_000, "jti-bearer");
             let replay = InMemoryJtiReplayStore::new();
             let deps = AuthDeps {
-                resolver: &resolver, webid_verifier: &webids, config: &cfg, replay: &replay,
+                resolver: &resolver,
+                webid_verifier: &webids,
+                config: &cfg,
+                replay: &replay,
             };
-            let r = authenticate(Some(&format!("{spelling} {at}")), Some(&proof), "GET",
-                "https://pod.toph.so/foo", deps, 1_010).await;
-            assert!(matches!(r, Err(AuthError::DpopInvalid(_))),
-                "{spelling} must not be accepted as a credential");
+            let r = authenticate(
+                Some(&format!("{spelling} {at}")),
+                Some(&proof),
+                "GET",
+                "https://pod.toph.so/foo",
+                deps,
+                1_010,
+            )
+            .await;
+            assert!(
+                matches!(r, Err(AuthError::DpopInvalid(_))),
+                "{spelling} must not be accepted as a credential"
+            );
         }
     }
 
@@ -281,10 +316,21 @@ mod tests {
         let proof = client.mint_dpop("https://pod.toph.so/foo", "GET", 1_000, "jti-rs256");
         let replay = InMemoryJtiReplayStore::new();
         let deps = AuthDeps {
-            resolver: &resolver, webid_verifier: &webids, config: &cfg, replay: &replay,
+            resolver: &resolver,
+            webid_verifier: &webids,
+            config: &cfg,
+            replay: &replay,
         };
-        let agent = authenticate(Some(&format!("DPoP {at}")), Some(&proof), "GET",
-            "https://pod.toph.so/foo", deps, 1_010).await.unwrap();
+        let agent = authenticate(
+            Some(&format!("DPoP {at}")),
+            Some(&proof),
+            "GET",
+            "https://pod.toph.so/foo",
+            deps,
+            1_010,
+        )
+        .await
+        .unwrap();
         assert_eq!(agent, Agent::WebId("https://alice.example/card#me".into()));
     }
 
@@ -300,57 +346,113 @@ mod tests {
         // signature check passing is NOT enough: alice's profile does NOT
         // list this issuer, so the webid-issuer trust binding must still
         // reject it.
-        let resolver = crate::auth::jwks::StaticJwksResolver::new("https://idp.example/", idp.jwks());
+        let resolver =
+            crate::auth::jwks::StaticJwksResolver::new("https://idp.example/", idp.jwks());
         let webids = crate::auth::webid_issuer::StaticWebIdIssuers::new(); // empty → authorizes() = false
         let cfg = AuthConfig::default();
-        let at = idp.mint_access_token("https://alice.example/card#me", &client.jkt(), 9_999_999_999);
+        let at = idp.mint_access_token(
+            "https://alice.example/card#me",
+            &client.jkt(),
+            9_999_999_999,
+        );
         let proof = client.mint_dpop("https://pod.toph.so/foo", "GET", 1_000, "jti-imp");
         let replay = InMemoryJtiReplayStore::new();
         let deps = AuthDeps {
-            resolver: &resolver, webid_verifier: &webids, config: &cfg, replay: &replay,
+            resolver: &resolver,
+            webid_verifier: &webids,
+            config: &cfg,
+            replay: &replay,
         };
-        let r = authenticate(Some(&format!("DPoP {at}")), Some(&proof), "GET",
-            "https://pod.toph.so/foo", deps, 1_010).await;
-        assert!(matches!(r, Err(crate::auth::AuthError::IssuerNotAuthorized)));
+        let r = authenticate(
+            Some(&format!("DPoP {at}")),
+            Some(&proof),
+            "GET",
+            "https://pod.toph.so/foo",
+            deps,
+            1_010,
+        )
+        .await;
+        assert!(matches!(
+            r,
+            Err(crate::auth::AuthError::IssuerNotAuthorized)
+        ));
     }
 
     #[tokio::test]
     async fn issuer_authorized_by_webid_succeeds() {
         let idp = crate::auth::testsupport::TestIdp::new();
         let client = crate::auth::testsupport::TestClient::new();
-        let resolver = crate::auth::jwks::StaticJwksResolver::new("https://idp.example/", idp.jwks());
+        let resolver =
+            crate::auth::jwks::StaticJwksResolver::new("https://idp.example/", idp.jwks());
         let mut webids = crate::auth::webid_issuer::StaticWebIdIssuers::new();
         webids.allow("https://alice.example/card#me", "https://idp.example/");
         let cfg = AuthConfig::default();
-        let at = idp.mint_access_token("https://alice.example/card#me", &client.jkt(), 9_999_999_999);
+        let at = idp.mint_access_token(
+            "https://alice.example/card#me",
+            &client.jkt(),
+            9_999_999_999,
+        );
         let proof = client.mint_dpop("https://pod.toph.so/foo", "GET", 1_000, "jti-ok2");
         let replay = InMemoryJtiReplayStore::new();
         let deps = AuthDeps {
-            resolver: &resolver, webid_verifier: &webids, config: &cfg, replay: &replay,
+            resolver: &resolver,
+            webid_verifier: &webids,
+            config: &cfg,
+            replay: &replay,
         };
-        let agent = authenticate(Some(&format!("DPoP {at}")), Some(&proof), "GET",
-            "https://pod.toph.so/foo", deps, 1_010).await.unwrap();
-        assert_eq!(agent, crate::auth::Agent::WebId("https://alice.example/card#me".into()));
+        let agent = authenticate(
+            Some(&format!("DPoP {at}")),
+            Some(&proof),
+            "GET",
+            "https://pod.toph.so/foo",
+            deps,
+            1_010,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            agent,
+            crate::auth::Agent::WebId("https://alice.example/card#me".into())
+        );
     }
 
     #[tokio::test]
     async fn issuer_not_in_allowlist_is_rejected_before_fetch() {
         let idp = crate::auth::testsupport::TestIdp::new();
         let client = crate::auth::testsupport::TestClient::new();
-        let resolver = crate::auth::jwks::StaticJwksResolver::new("https://idp.example/", idp.jwks());
+        let resolver =
+            crate::auth::jwks::StaticJwksResolver::new("https://idp.example/", idp.jwks());
         let mut webids = crate::auth::webid_issuer::StaticWebIdIssuers::new();
         webids.allow("https://alice.example/card#me", "https://idp.example/");
         let cfg = crate::auth::config::AuthConfig {
-            trusted_issuers: Some(["https://ONLY-this.example/".to_string()].into_iter().collect()),
+            trusted_issuers: Some(
+                ["https://ONLY-this.example/".to_string()]
+                    .into_iter()
+                    .collect(),
+            ),
         };
-        let at = idp.mint_access_token("https://alice.example/card#me", &client.jkt(), 9_999_999_999);
+        let at = idp.mint_access_token(
+            "https://alice.example/card#me",
+            &client.jkt(),
+            9_999_999_999,
+        );
         let proof = client.mint_dpop("https://pod.toph.so/foo", "GET", 1_000, "jti-allow");
         let replay = InMemoryJtiReplayStore::new();
         let deps = AuthDeps {
-            resolver: &resolver, webid_verifier: &webids, config: &cfg, replay: &replay,
+            resolver: &resolver,
+            webid_verifier: &webids,
+            config: &cfg,
+            replay: &replay,
         };
-        let r = authenticate(Some(&format!("DPoP {at}")), Some(&proof), "GET",
-            "https://pod.toph.so/foo", deps, 1_010).await;
+        let r = authenticate(
+            Some(&format!("DPoP {at}")),
+            Some(&proof),
+            "GET",
+            "https://pod.toph.so/foo",
+            deps,
+            1_010,
+        )
+        .await;
         assert!(matches!(r, Err(crate::auth::AuthError::UntrustedIssuer)));
     }
 
@@ -377,10 +479,20 @@ mod tests {
         let proof = client.mint_dpop("https://pod.toph.so/foo", "GET", 1_000, "jti-slash");
         let replay = InMemoryJtiReplayStore::new();
         let deps = AuthDeps {
-            resolver: &resolver, webid_verifier: &webids, config: &cfg, replay: &replay,
+            resolver: &resolver,
+            webid_verifier: &webids,
+            config: &cfg,
+            replay: &replay,
         };
-        let r = authenticate(Some(&format!("DPoP {at}")), Some(&proof), "GET",
-            "https://pod.toph.so/foo", deps, 1_010).await;
+        let r = authenticate(
+            Some(&format!("DPoP {at}")),
+            Some(&proof),
+            "GET",
+            "https://pod.toph.so/foo",
+            deps,
+            1_010,
+        )
+        .await;
         assert!(
             !matches!(r, Err(AuthError::UntrustedIssuer)),
             "trailing-slash mismatch must not be treated as an untrusted issuer"
@@ -404,10 +516,21 @@ mod tests {
         let proof = client.mint_dpop("https://pod.toph.so/foo", "GET", 1_000, "jti-aud-none");
         let replay = InMemoryJtiReplayStore::new();
         let deps = AuthDeps {
-            resolver: &resolver, webid_verifier: &webids, config: &cfg, replay: &replay,
+            resolver: &resolver,
+            webid_verifier: &webids,
+            config: &cfg,
+            replay: &replay,
         };
-        let agent = authenticate(Some(&format!("DPoP {at}")), Some(&proof), "GET",
-            "https://pod.toph.so/foo", deps, 1_010).await.unwrap();
+        let agent = authenticate(
+            Some(&format!("DPoP {at}")),
+            Some(&proof),
+            "GET",
+            "https://pod.toph.so/foo",
+            deps,
+            1_010,
+        )
+        .await
+        .unwrap();
         assert_eq!(agent, Agent::WebId("https://alice.example/card#me".into()));
     }
 }

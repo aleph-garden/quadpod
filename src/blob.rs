@@ -142,7 +142,11 @@ mod tests {
     use crate::space::{StorageSpace, Target};
 
     fn res(path: &str) -> crate::space::ResourceUrl {
-        match StorageSpace::new("https://pod.toph.so/").unwrap().resolve(path).unwrap() {
+        match StorageSpace::new("https://pod.toph.so/")
+            .unwrap()
+            .resolve(path)
+            .unwrap()
+        {
             Target::Resource(r) => r,
             Target::Container(c) => c.as_resource().clone(),
             Target::Aux(_) => panic!("not a resource path"),
@@ -154,7 +158,10 @@ mod tests {
     // function (a hash included), and mirroring is the whole property.
     #[test]
     fn the_key_mirrors_the_resource_path() {
-        assert_eq!(BlobKey::of(&res("/photos/cat.png")).unwrap().as_str(), "photos/cat.png");
+        assert_eq!(
+            BlobKey::of(&res("/photos/cat.png")).unwrap().as_str(),
+            "photos/cat.png"
+        );
         assert_eq!(BlobKey::of(&res("/notes")).unwrap().as_str(), "notes");
     }
 
@@ -177,9 +184,13 @@ mod tests {
             let key = BlobKey::of(&res(path)).unwrap();
             assert!(
                 !key.as_str().split('/').any(|s| s == ".." || s == "."),
-                "{path} produced {}", key.as_str()
+                "{path} produced {}",
+                key.as_str()
             );
-            assert!(!key.as_str().starts_with('/'), "keys carry no leading slash");
+            assert!(
+                !key.as_str().starts_with('/'),
+                "keys carry no leading slash"
+            );
         }
     }
 
@@ -218,7 +229,10 @@ mod tests {
         let blobs = ObjectStoreBlobs::in_memory();
         let key = BlobKey::of(&res("/photos/cat.png")).unwrap();
 
-        assert!(blobs.get(&key).await.unwrap().is_none(), "absent is None, not an error");
+        assert!(
+            blobs.get(&key).await.unwrap().is_none(),
+            "absent is None, not an error"
+        );
 
         // Bytes, not text: a NUL and invalid UTF-8 are what tell a byte path
         // apart from one that routes through String somewhere.
@@ -241,10 +255,16 @@ mod tests {
         let blobs = ObjectStoreBlobs::local(&dir).unwrap();
         let key = BlobKey::of(&res("/photos/cat.png")).unwrap();
 
-        blobs.put(&key, bytes::Bytes::from_static(b"png")).await.unwrap();
+        blobs
+            .put(&key, bytes::Bytes::from_static(b"png"))
+            .await
+            .unwrap();
 
         // The point of mirroring: the file is where its URL says it is.
-        assert_eq!(std::fs::read(dir.join("photos").join("cat.png")).unwrap(), b"png");
+        assert_eq!(
+            std::fs::read(dir.join("photos").join("cat.png")).unwrap(),
+            b"png"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }

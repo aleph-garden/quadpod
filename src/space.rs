@@ -207,9 +207,16 @@ impl ResourceUrl {
     /// without damage. Classification is unaffected: the router still decides
     /// resource-space-or-auxiliary-space from the first segment alone.
     pub fn aux(&self, kind: AuxKind) -> AuxUrl {
-        let base = self.iri.strip_suffix(&self.path).expect("iri ends with path");
+        let base = self
+            .iri
+            .strip_suffix(&self.path)
+            .expect("iri ends with path");
         let iri = format!("{base}/{AUX_SEGMENT}{}{}", self.path, kind.suffix());
-        AuxUrl { kind, subject: self.clone(), iri }
+        AuxUrl {
+            kind,
+            subject: self.clone(),
+            iri,
+        }
     }
 
     /// The other half of this URL's trailing-slash pair (`/box/` for `/box`,
@@ -239,7 +246,10 @@ impl ResourceUrl {
             Some(stripped) => stripped.to_string(),
             None => format!("{}/", self.path),
         };
-        let base = self.iri.strip_suffix(&self.path).expect("iri ends with path");
+        let base = self
+            .iri
+            .strip_suffix(&self.path)
+            .expect("iri ends with path");
         let iri = format!("{base}{path}");
         debug_assert!(
             NamedNode::new(&iri).is_ok(),
@@ -260,7 +270,10 @@ impl ResourceUrl {
         let trimmed = self.path.strip_suffix('/').unwrap_or(&self.path);
         let idx = trimmed.rfind('/')?;
         let parent_path = trimmed[..=idx].to_string();
-        let base = self.iri.strip_suffix(&self.path).expect("iri ends with path");
+        let base = self
+            .iri
+            .strip_suffix(&self.path)
+            .expect("iri ends with path");
         Some(ContainerUrl(ResourceUrl {
             iri: format!("{base}{parent_path}"),
             path: parent_path,
@@ -434,7 +447,9 @@ impl StorageSpace {
         // if it is NOT empty it is an ordinary segment and must pass the same
         // check as any other.
         let (init, last) = segments.split_at(segments.len() - 1);
-        let init_ok = init.iter().all(|seg| !seg.is_empty() && *seg != "." && *seg != "..");
+        let init_ok = init
+            .iter()
+            .all(|seg| !seg.is_empty() && *seg != "." && *seg != "..");
         let last_ok = last[0].is_empty() || (last[0] != "." && last[0] != "..");
         init_ok && last_ok
     }
@@ -469,7 +484,10 @@ impl StorageSpace {
             .expect("callers only pass paths validated to start with '/'");
         let iri = format!("{}{}", self.base, trimmed);
         NamedNode::new(&iri).map_err(|_| SpaceError::InvalidResourceIri)?;
-        Ok(ResourceUrl { path: request_path.to_string(), iri })
+        Ok(ResourceUrl {
+            path: request_path.to_string(),
+            iri,
+        })
     }
 }
 
@@ -479,25 +497,33 @@ mod tests {
 
     #[test]
     fn rejects_base_without_trailing_slash() {
-        assert!(matches!(StorageSpace::new("https://pod.toph.so"),
-            Err(SpaceError::NoTrailingSlash)));
+        assert!(matches!(
+            StorageSpace::new("https://pod.toph.so"),
+            Err(SpaceError::NoTrailingSlash)
+        ));
     }
 
     #[test]
     fn rejects_non_absolute_base() {
-        assert!(matches!(StorageSpace::new("pod.toph.so/"),
-            Err(SpaceError::NotAbsolute)));
+        assert!(matches!(
+            StorageSpace::new("pod.toph.so/"),
+            Err(SpaceError::NotAbsolute)
+        ));
     }
 
     // Passes the scheme/trailing-slash checks but is not a valid IRI (the
     // space), so without this check `root()`'s `.expect(...)` would panic.
     #[test]
     fn rejects_a_base_that_is_not_a_valid_iri() {
-        assert!(matches!(StorageSpace::new("https://pod .toph.so/"),
-            Err(SpaceError::InvalidBaseIri)));
+        assert!(matches!(
+            StorageSpace::new("https://pod .toph.so/"),
+            Err(SpaceError::InvalidBaseIri)
+        ));
     }
 
-    fn sp() -> StorageSpace { StorageSpace::new("https://pod.toph.so/").unwrap() }
+    fn sp() -> StorageSpace {
+        StorageSpace::new("https://pod.toph.so/").unwrap()
+    }
 
     #[test]
     fn resolve_classifies_the_three_kinds() {
@@ -505,7 +531,10 @@ mod tests {
         assert!(matches!(s.resolve("/foo").unwrap(), Target::Resource(_)));
         assert!(matches!(s.resolve("/box/").unwrap(), Target::Container(_)));
         assert!(matches!(s.resolve("/").unwrap(), Target::Container(_)));
-        assert!(matches!(s.resolve("/.aux/foo.acl").unwrap(), Target::Aux(_)));
+        assert!(matches!(
+            s.resolve("/.aux/foo.acl").unwrap(),
+            Target::Aux(_)
+        ));
         assert!(matches!(s.resolve("/.aux/.acl").unwrap(), Target::Aux(_)));
     }
 
@@ -515,13 +544,31 @@ mod tests {
     #[test]
     fn only_the_reserved_segments_are_special() {
         let s = sp();
-        assert!(matches!(s.resolve("/.hidden").unwrap(), Target::Resource(_)));
-        assert!(matches!(s.resolve("/.config/x").unwrap(), Target::Resource(_)));
-        assert!(matches!(s.resolve("/box/.aux").unwrap(), Target::Resource(_)));
-        assert!(matches!(s.resolve("/box/.aux/x.acl").unwrap(), Target::Resource(_)));
+        assert!(matches!(
+            s.resolve("/.hidden").unwrap(),
+            Target::Resource(_)
+        ));
+        assert!(matches!(
+            s.resolve("/.config/x").unwrap(),
+            Target::Resource(_)
+        ));
+        assert!(matches!(
+            s.resolve("/box/.aux").unwrap(),
+            Target::Resource(_)
+        ));
+        assert!(matches!(
+            s.resolve("/box/.aux/x.acl").unwrap(),
+            Target::Resource(_)
+        ));
         // The reserved name is the whole segment, never a prefix of a longer one.
-        assert!(matches!(s.resolve("/.auxiliary").unwrap(), Target::Resource(_)));
-        assert!(matches!(s.resolve("/.auxiliary/x").unwrap(), Target::Resource(_)));
+        assert!(matches!(
+            s.resolve("/.auxiliary").unwrap(),
+            Target::Resource(_)
+        ));
+        assert!(matches!(
+            s.resolve("/.auxiliary/x").unwrap(),
+            Target::Resource(_)
+        ));
     }
 
     // `/.well-known/` is the origin's, at every depth and in both bare
@@ -538,13 +585,23 @@ mod tests {
             "/.well-known/oauth-authorization-server",
             "/.well-known/a/b/c",
         ] {
-            assert_eq!(s.resolve(path), Err(SpaceError::Reserved), "{path} must be reserved");
+            assert_eq!(
+                s.resolve(path),
+                Err(SpaceError::Reserved),
+                "{path} must be reserved"
+            );
         }
         // ...and it is no subject either: an auxiliary may not reach a path
         // the resource space itself refuses.
         assert_eq!(s.resolve("/.well-known/x.acl"), Err(SpaceError::Reserved));
-        assert_eq!(s.resolve("/.aux/.well-known.acl"), Err(SpaceError::Reserved));
-        assert_eq!(s.resolve("/.aux/.well-known/x.acl"), Err(SpaceError::Reserved));
+        assert_eq!(
+            s.resolve("/.aux/.well-known.acl"),
+            Err(SpaceError::Reserved)
+        );
+        assert_eq!(
+            s.resolve("/.aux/.well-known/x.acl"),
+            Err(SpaceError::Reserved)
+        );
     }
 
     // The reservation costs exactly the name `.well-known` at the root, the
@@ -552,13 +609,31 @@ mod tests {
     #[test]
     fn a_well_known_near_miss_is_an_ordinary_resource() {
         let s = sp();
-        assert!(matches!(s.resolve("/.well-known-x").unwrap(), Target::Resource(_)));
-        assert!(matches!(s.resolve("/.well-knownish/x").unwrap(), Target::Resource(_)));
-        assert!(matches!(s.resolve("/x/.well-known/y").unwrap(), Target::Resource(_)));
-        assert!(matches!(s.resolve("/x/.well-known/").unwrap(), Target::Container(_)));
+        assert!(matches!(
+            s.resolve("/.well-known-x").unwrap(),
+            Target::Resource(_)
+        ));
+        assert!(matches!(
+            s.resolve("/.well-knownish/x").unwrap(),
+            Target::Resource(_)
+        ));
+        assert!(matches!(
+            s.resolve("/x/.well-known/y").unwrap(),
+            Target::Resource(_)
+        ));
+        assert!(matches!(
+            s.resolve("/x/.well-known/").unwrap(),
+            Target::Container(_)
+        ));
         // ...and such a resource has an ACL like any other.
-        assert!(matches!(s.resolve("/.aux/.well-known-x.acl").unwrap(), Target::Aux(_)));
-        assert!(matches!(s.resolve("/.aux/x/.well-known/y.acl").unwrap(), Target::Aux(_)));
+        assert!(matches!(
+            s.resolve("/.aux/.well-known-x.acl").unwrap(),
+            Target::Aux(_)
+        ));
+        assert!(matches!(
+            s.resolve("/.aux/x/.well-known/y.acl").unwrap(),
+            Target::Aux(_)
+        ));
     }
 
     // `/.account/` holds the pod's own pages, served by routes in
@@ -566,16 +641,34 @@ mod tests {
     #[test]
     fn the_account_segment_is_reserved_at_every_depth() {
         let s = sp();
-        for path in ["/.account", "/.account/", "/.account/notes", "/.account/a/b/"] {
-            assert_eq!(s.resolve(path), Err(SpaceError::Reserved), "{path} must be reserved");
-            assert!(StorageSpace::is_account_path(path), "{path} is an account path");
+        for path in [
+            "/.account",
+            "/.account/",
+            "/.account/notes",
+            "/.account/a/b/",
+        ] {
+            assert_eq!(
+                s.resolve(path),
+                Err(SpaceError::Reserved),
+                "{path} must be reserved"
+            );
+            assert!(
+                StorageSpace::is_account_path(path),
+                "{path} is an account path"
+            );
         }
         assert_eq!(s.resolve("/.aux/.account.acl"), Err(SpaceError::Reserved));
         assert_eq!(s.resolve("/.aux/.account/x.acl"), Err(SpaceError::Reserved));
         // The reservation costs the whole segment name and nothing longer.
         for path in ["/.accounts", "/x/.account/y"] {
-            assert!(matches!(s.resolve(path).unwrap(), Target::Resource(_)), "{path}");
-            assert!(!StorageSpace::is_account_path(path), "{path} is no account path");
+            assert!(
+                matches!(s.resolve(path).unwrap(), Target::Resource(_)),
+                "{path}"
+            );
+            assert!(
+                !StorageSpace::is_account_path(path),
+                "{path} is no account path"
+            );
         }
     }
 
@@ -583,8 +676,14 @@ mod tests {
     #[test]
     fn resolve_builds_iris_from_the_configured_base() {
         let s = sp();
-        assert_eq!(s.resolve("/foo").unwrap().graph_iri(), "https://pod.toph.so/foo");
-        assert_eq!(s.resolve("/a/b").unwrap().graph_iri(), "https://pod.toph.so/a/b");
+        assert_eq!(
+            s.resolve("/foo").unwrap().graph_iri(),
+            "https://pod.toph.so/foo"
+        );
+        assert_eq!(
+            s.resolve("/a/b").unwrap().graph_iri(),
+            "https://pod.toph.so/a/b"
+        );
         assert_eq!(s.resolve("/").unwrap().graph_iri(), "https://pod.toph.so/");
     }
 
@@ -623,7 +722,10 @@ mod tests {
         assert_eq!(s.resolve("/.aux/box/..acl"), Err(SpaceError::NotNormalized));
         // ...while a dot-prefixed name that is not a dot-segment is ordinary,
         // and so is its ACL.
-        assert!(matches!(s.resolve("/.aux/.hidden.acl").unwrap(), Target::Aux(_)));
+        assert!(matches!(
+            s.resolve("/.aux/.hidden.acl").unwrap(),
+            Target::Aux(_)
+        ));
     }
 
     // `AuxUrl` has no `aux()`, so no auxiliary-of-an-auxiliary can be built.
@@ -632,21 +734,33 @@ mod tests {
     fn an_auxiliary_is_never_the_subject_of_an_auxiliary() {
         let s = sp();
         // The exact URL `foo`'s ACL's ACL would have, and every deeper nesting.
-        assert_eq!(s.resolve("/.aux/.aux/foo.acl.acl"), Err(SpaceError::Reserved));
-        assert_eq!(s.resolve("/.aux/.aux/.aux/foo.acl.acl.acl"), Err(SpaceError::Reserved));
+        assert_eq!(
+            s.resolve("/.aux/.aux/foo.acl.acl"),
+            Err(SpaceError::Reserved)
+        );
+        assert_eq!(
+            s.resolve("/.aux/.aux/.aux/foo.acl.acl.acl"),
+            Err(SpaceError::Reserved)
+        );
         assert_eq!(
             s.resolve("/.aux/.aux/.aux/.aux/foo.acl.acl.acl.acl"),
             Err(SpaceError::Reserved)
         );
         // The container root's, and the ones an attacker would reach for by
         // pasting the old shape or half of it.
-        assert_eq!(s.resolve("/.aux/.aux/box/.acl.acl"), Err(SpaceError::Reserved));
+        assert_eq!(
+            s.resolve("/.aux/.aux/box/.acl.acl"),
+            Err(SpaceError::Reserved)
+        );
         assert_eq!(s.resolve("/.aux/.aux/.acl.acl"), Err(SpaceError::Reserved));
         assert_eq!(s.resolve("/.aux/.aux/foo.acl"), Err(SpaceError::Reserved));
         assert_eq!(s.resolve("/.aux/.aux.acl"), Err(SpaceError::Reserved));
         // A `.aux` segment that is not the subject's first is ordinary, so it
         // has an ACL like any other resource.
-        assert!(matches!(s.resolve("/.aux/box/.aux.acl").unwrap(), Target::Aux(_)));
+        assert!(matches!(
+            s.resolve("/.aux/box/.aux.acl").unwrap(),
+            Target::Aux(_)
+        ));
     }
 
     // Both directions are total and mutually inverse: a subject's auxiliary
@@ -654,14 +768,27 @@ mod tests {
     #[test]
     fn aux_and_subject_are_mutual_inverses() {
         let s = sp();
-        for path in ["/", "/foo", "/box/", "/a/b/c", "/foo.acl", "/.hidden", "/.auxiliary"] {
-            let (Target::Resource(r) | Target::Container(ContainerUrl(r))) = s.resolve(path).unwrap()
-            else { panic!("{path} should be a resource or container") };
+        for path in [
+            "/",
+            "/foo",
+            "/box/",
+            "/a/b/c",
+            "/foo.acl",
+            "/.hidden",
+            "/.auxiliary",
+        ] {
+            let (Target::Resource(r) | Target::Container(ContainerUrl(r))) =
+                s.resolve(path).unwrap()
+            else {
+                panic!("{path} should be a resource or container")
+            };
             for kind in AuxKind::ALL {
                 let aux = r.aux(*kind);
                 assert_eq!(aux.subject().path(), path, "round trip for {path}");
-                let request_path =
-                    aux.graph_iri().strip_prefix("https://pod.toph.so").expect("built from base");
+                let request_path = aux
+                    .graph_iri()
+                    .strip_prefix("https://pod.toph.so")
+                    .expect("built from base");
                 let Target::Aux(decoded) = s.resolve(request_path).unwrap() else {
                     panic!("{request_path} should resolve back to an auxiliary")
                 };
@@ -681,9 +808,18 @@ mod tests {
             Target::Aux(_) => panic!("not a subject"),
         };
         assert_eq!(acl_of("/").graph_iri(), "https://pod.toph.so/.aux/.acl");
-        assert_eq!(acl_of("/foo").graph_iri(), "https://pod.toph.so/.aux/foo.acl");
-        assert_eq!(acl_of("/box/").graph_iri(), "https://pod.toph.so/.aux/box/.acl");
-        assert_eq!(acl_of("/a/b/c").graph_iri(), "https://pod.toph.so/.aux/a/b/c.acl");
+        assert_eq!(
+            acl_of("/foo").graph_iri(),
+            "https://pod.toph.so/.aux/foo.acl"
+        );
+        assert_eq!(
+            acl_of("/box/").graph_iri(),
+            "https://pod.toph.so/.aux/box/.acl"
+        );
+        assert_eq!(
+            acl_of("/a/b/c").graph_iri(),
+            "https://pod.toph.so/.aux/a/b/c.acl"
+        );
         for path in ["/", "/foo", "/box/", "/a/b/c", "/a/b/c/"] {
             for kind in AuxKind::ALL {
                 let iri = match s.resolve(path).unwrap() {
@@ -730,17 +866,27 @@ mod tests {
     #[test]
     fn ancestors_are_nearest_first_and_end_at_root() {
         let s = sp();
-        let Target::Resource(r) = s.resolve("/a/b/c").unwrap() else { panic!() };
+        let Target::Resource(r) = s.resolve("/a/b/c").unwrap() else {
+            panic!()
+        };
         let paths: Vec<_> = r.ancestors().iter().map(|c| c.path().to_string()).collect();
         assert_eq!(paths, vec!["/a/b/", "/a/", "/"]);
 
-        let Target::Container(root) = s.resolve("/").unwrap() else { panic!() };
-        assert!(root.as_resource().ancestors().is_empty(), "root has no ancestors");
+        let Target::Container(root) = s.resolve("/").unwrap() else {
+            panic!()
+        };
+        assert!(
+            root.as_resource().ancestors().is_empty(),
+            "root has no ancestors"
+        );
     }
 
     #[test]
     fn graph_iri_still_rejects_iri_breaking_paths() {
-        assert_eq!(sp().resolve("/foo> bar"), Err(SpaceError::InvalidResourceIri));
+        assert_eq!(
+            sp().resolve("/foo> bar"),
+            Err(SpaceError::InvalidResourceIri)
+        );
     }
 
     // Pins `AuxKind`'s invariants so a new variant can't silently misbehave:
@@ -768,7 +914,10 @@ mod tests {
             assert!(!name.contains('/'), "{kind:?}'s name contains '/'");
             assert!(!name.contains('.'), "{kind:?}'s name contains '.'");
             let iri = format!("https://pod.toph.so/.aux/x{}", kind.suffix());
-            assert!(NamedNode::new(&iri).is_ok(), "{kind:?}'s name is not IRI-safe");
+            assert!(
+                NamedNode::new(&iri).is_ok(),
+                "{kind:?}'s name is not IRI-safe"
+            );
         }
     }
 
@@ -785,12 +934,19 @@ mod tests {
         for (path, other) in [("/foo", "/foo/"), ("/box/", "/box"), ("/a/b/c", "/a/b/c/")] {
             let counterpart = res(path).slash_counterpart().expect("has a counterpart");
             assert_eq!(counterpart.path(), other);
-            assert_eq!(counterpart.graph_iri(), format!("https://pod.toph.so{other}"));
+            assert_eq!(
+                counterpart.graph_iri(),
+                format!("https://pod.toph.so{other}")
+            );
             // ...and it is an involution: the counterpart's counterpart is
             // the original, so neither half is privileged.
             assert_eq!(counterpart.slash_counterpart().as_ref(), Some(&res(path)));
         }
-        assert_eq!(res("/").slash_counterpart(), None, "the root has no counterpart");
+        assert_eq!(
+            res("/").slash_counterpart(),
+            None,
+            "the root has no counterpart"
+        );
     }
 
     // The aliasing `dpop-verifier::normalize_htu` performs (drop empty
@@ -803,13 +959,13 @@ mod tests {
     fn resolve_rejects_paths_normalization_would_alias() {
         let s = sp();
         for path in [
-            "/a//b",        // empty segment in the middle
-            "/a/b//",       // doubled trailing slash — not the one legitimate slash
-            "//",           // an empty segment followed by the trailing slash
-            "/a/./b",       // a `.` segment
-            "/a/../b",      // a `..` segment
-            "/a/..",        // trailing `..`
-            "/./",          // `.` as the only segment
+            "/a//b",   // empty segment in the middle
+            "/a/b//",  // doubled trailing slash — not the one legitimate slash
+            "//",      // an empty segment followed by the trailing slash
+            "/a/./b",  // a `.` segment
+            "/a/../b", // a `..` segment
+            "/a/..",   // trailing `..`
+            "/./",     // `.` as the only segment
             // A literal `#`. `resolve` always receives an already
             // percent-DECODED path (see `auth::middleware::derive_htu` and
             // `http::classify`'s callers), so `%23` in a raw request path
@@ -817,7 +973,11 @@ mod tests {
             // characters `%23`.
             "/a#b",
         ] {
-            assert_eq!(s.resolve(path), Err(SpaceError::NotNormalized), "{path} must be refused");
+            assert_eq!(
+                s.resolve(path),
+                Err(SpaceError::NotNormalized),
+                "{path} must be refused"
+            );
         }
     }
 
@@ -830,6 +990,9 @@ mod tests {
         assert!(matches!(s.resolve("/box/").unwrap(), Target::Container(_)));
         assert!(matches!(s.resolve("/box").unwrap(), Target::Resource(_)));
         assert!(matches!(s.resolve("/").unwrap(), Target::Container(_)));
-        assert!(matches!(s.resolve("/a/b/c/").unwrap(), Target::Container(_)));
+        assert!(matches!(
+            s.resolve("/a/b/c/").unwrap(),
+            Target::Container(_)
+        ));
     }
 }

@@ -88,9 +88,7 @@ impl FetchPolicy {
     /// caller can refuse to start instead of silently granting less than the
     /// operator asked for. See [`insecure_host_rejection_hint`] for turning
     /// a rejected entry into an operator-facing message.
-    pub fn try_with_insecure_hosts(
-        hosts: impl IntoIterator<Item = String>,
-    ) -> (Self, Vec<String>) {
+    pub fn try_with_insecure_hosts(hosts: impl IntoIterator<Item = String>) -> (Self, Vec<String>) {
         let mut rejected = Vec::new();
         let insecure_hosts = hosts
             .into_iter()
@@ -622,9 +620,13 @@ mod tests {
         assert!(is_forbidden_ip(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)))); // loopback
         assert!(is_forbidden_ip(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5)))); // private
         assert!(is_forbidden_ip(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 1)))); // private
-        assert!(is_forbidden_ip(IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254)))); // metadata
+        assert!(is_forbidden_ip(IpAddr::V4(Ipv4Addr::new(
+            169, 254, 169, 254
+        )))); // metadata
         assert!(is_forbidden_ip(IpAddr::V6(Ipv6Addr::LOCALHOST))); // ::1
-        assert!(!is_forbidden_ip(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34)))) // public
+        assert!(!is_forbidden_ip(IpAddr::V4(Ipv4Addr::new(
+            93, 184, 216, 34
+        )))) // public
     }
 
     #[test]
@@ -632,8 +634,12 @@ mod tests {
         assert!(is_forbidden_ip(
             "::ffff:169.254.169.254".parse::<IpAddr>().unwrap()
         )); // metadata
-        assert!(is_forbidden_ip("::ffff:127.0.0.1".parse::<IpAddr>().unwrap())); // loopback
-        assert!(is_forbidden_ip("::ffff:10.0.0.1".parse::<IpAddr>().unwrap())); // private
+        assert!(is_forbidden_ip(
+            "::ffff:127.0.0.1".parse::<IpAddr>().unwrap()
+        )); // loopback
+        assert!(is_forbidden_ip(
+            "::ffff:10.0.0.1".parse::<IpAddr>().unwrap()
+        )); // private
         assert!(!is_forbidden_ip(
             "::ffff:93.184.216.34".parse::<IpAddr>().unwrap()
         )); // public stays public
@@ -669,22 +675,39 @@ mod tests {
         // fast-path): "localhost" resolves via the system resolver, not a
         // network DNS query, so this stays hermetic.
         let c = GuardedClient::new(&FetchPolicy::default());
-        let r = guarded_get(&c, "https://localhost/x", "text/turtle", &FetchPolicy::default())
-            .await;
+        let r = guarded_get(
+            &c,
+            "https://localhost/x",
+            "text/turtle",
+            &FetchPolicy::default(),
+        )
+        .await;
         assert!(r.is_err());
     }
 
     #[tokio::test]
     async fn rejects_http_scheme_by_default() {
         let c = GuardedClient::new(&FetchPolicy::default());
-        let r = guarded_get(&c, "http://example.com/x", "text/turtle", &FetchPolicy::default()).await;
+        let r = guarded_get(
+            &c,
+            "http://example.com/x",
+            "text/turtle",
+            &FetchPolicy::default(),
+        )
+        .await;
         assert!(r.is_err());
     }
 
     #[tokio::test]
     async fn rejects_loopback_target_by_default() {
         let c = GuardedClient::new(&FetchPolicy::default());
-        let r = guarded_get(&c, "https://127.0.0.1/x", "text/turtle", &FetchPolicy::default()).await;
+        let r = guarded_get(
+            &c,
+            "https://127.0.0.1/x",
+            "text/turtle",
+            &FetchPolicy::default(),
+        )
+        .await;
         assert!(r.is_err());
     }
 
@@ -708,7 +731,9 @@ mod tests {
             let _ = socket.read(&mut req_buf).await;
 
             socket
-                .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n")
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+                )
                 .await
                 .unwrap();
 
@@ -822,13 +847,20 @@ mod tests {
     #[tokio::test]
     async fn http_is_refused_for_an_unnamed_host() {
         let c = GuardedClient::new(&named(&["other.example"]));
-        let r = guarded_get(&c, "http://example.com/x", "text/turtle", &named(&["other.example"]))
-            .await;
+        let r = guarded_get(
+            &c,
+            "http://example.com/x",
+            "text/turtle",
+            &named(&["other.example"]),
+        )
+        .await;
         match r {
             Err(AuthError::FetchBlocked(msg)) => {
                 assert_eq!(msg, "refusing non-https scheme: http");
             }
-            other => panic!("expected FetchBlocked(\"refusing non-https scheme: http\"), got {other:?}"),
+            other => {
+                panic!("expected FetchBlocked(\"refusing non-https scheme: http\"), got {other:?}")
+            }
         }
     }
 
@@ -1049,7 +1081,9 @@ mod tests {
             "an ambiguous entry must not alias a different address"
         );
         assert!(
-            resolve_allowed("[fd00::1:80]", 6379, &policy).await.is_err(),
+            resolve_allowed("[fd00::1:80]", 6379, &policy)
+                .await
+                .is_err(),
             "an ambiguous entry must not alias a different address on any port"
         );
         assert!(
@@ -1089,7 +1123,11 @@ mod tests {
     #[tokio::test]
     async fn non_canonical_bracketed_ipv6_entry_matches_the_canonical_form_url_produces() {
         let url = reqwest::Url::parse("https://[0:0:0:0:0:0:0:1]:3001/x").unwrap();
-        assert_eq!(url.host_str(), Some("[::1]"), "sanity: url compresses this address");
+        assert_eq!(
+            url.host_str(),
+            Some("[::1]"),
+            "sanity: url compresses this address"
+        );
         let policy = named(&["[0:0:0:0:0:0:0:1]:3001"]);
         assert!(
             resolve_allowed("[::1]", 3001, &policy).await.is_ok(),
@@ -1100,7 +1138,11 @@ mod tests {
     #[tokio::test]
     async fn non_canonical_bracketed_ipv6_entry_with_leading_zeros_matches_canonical_form() {
         let url = reqwest::Url::parse("https://[fd00::0001]:80/x").unwrap();
-        assert_eq!(url.host_str(), Some("[fd00::1]"), "sanity: url drops the leading zeros");
+        assert_eq!(
+            url.host_str(),
+            Some("[fd00::1]"),
+            "sanity: url drops the leading zeros"
+        );
         let policy = named(&["[fd00::0001]:80"]);
         assert!(
             resolve_allowed("[fd00::1]", 80, &policy).await.is_ok(),
@@ -1121,8 +1163,8 @@ mod tests {
     #[test]
     fn ipv4_mapped_ipv6_entry_matches_the_host_url_produces() {
         let expected = reqwest::Url::parse("https://[::ffff:127.0.0.1]:8080/x").unwrap();
-        let (host, port) = parse_insecure_host_entry("[::ffff:127.0.0.1]:8080")
-            .expect("must now be understood");
+        let (host, port) =
+            parse_insecure_host_entry("[::ffff:127.0.0.1]:8080").expect("must now be understood");
         assert_eq!(host, expected.host_str().unwrap());
         assert_eq!(port, expected.port_or_known_default());
     }
@@ -1146,7 +1188,8 @@ mod tests {
     #[test]
     fn idn_hostname_entry_matches_the_punycode_host_url_produces() {
         let expected = reqwest::Url::parse("https://b\u{fc}cher.example/x").unwrap();
-        let (host, port) = parse_insecure_host_entry("b\u{fc}cher.example").expect("must now be understood");
+        let (host, port) =
+            parse_insecure_host_entry("b\u{fc}cher.example").expect("must now be understood");
         assert_eq!(host, expected.host_str().unwrap());
         assert_eq!(port, None, "a bare host entry still opens every port");
     }
@@ -1154,7 +1197,8 @@ mod tests {
     #[test]
     fn percent_encoded_hostname_entry_matches_the_decoded_host_url_produces() {
         let expected = reqwest::Url::parse("https://%6Cocalhost/x").unwrap();
-        let (host, port) = parse_insecure_host_entry("%6Cocalhost").expect("must now be understood");
+        let (host, port) =
+            parse_insecure_host_entry("%6Cocalhost").expect("must now be understood");
         assert_eq!(host, expected.host_str().unwrap());
         assert_eq!(port, None);
     }
@@ -1170,7 +1214,8 @@ mod tests {
     #[test]
     fn hex_ipv4_entry_matches_the_dotted_quad_host_url_produces() {
         let expected = reqwest::Url::parse("https://0x7f.1:3001/x").unwrap();
-        let (host, port) = parse_insecure_host_entry("0x7f.1:3001").expect("must now be understood");
+        let (host, port) =
+            parse_insecure_host_entry("0x7f.1:3001").expect("must now be understood");
         assert_eq!(host, expected.host_str().unwrap());
         assert_eq!(port, expected.port_or_known_default());
     }
@@ -1204,7 +1249,9 @@ mod tests {
     #[tokio::test]
     async fn ipv4_mapped_ipv6_entry_is_reachable_end_to_end() {
         let policy = named(&["[::ffff:127.0.0.1]:8080"]);
-        assert!(resolve_allowed("[::ffff:7f00:1]", 8080, &policy).await.is_ok());
+        assert!(resolve_allowed("[::ffff:7f00:1]", 8080, &policy)
+            .await
+            .is_ok());
     }
 
     #[tokio::test]
@@ -1259,8 +1306,13 @@ mod tests {
     #[tokio::test]
     async fn non_special_scheme_fails_closed_with_no_port_error() {
         let c = GuardedClient::new(&FetchPolicy::default());
-        let r = guarded_get(&c, "foo://example.com/x", "text/turtle", &FetchPolicy::default())
-            .await;
+        let r = guarded_get(
+            &c,
+            "foo://example.com/x",
+            "text/turtle",
+            &FetchPolicy::default(),
+        )
+        .await;
         match r {
             Err(AuthError::FetchBlocked(msg)) => assert_eq!(msg, "URL has no port"),
             other => panic!("expected FetchBlocked(\"URL has no port\"), got {other:?}"),

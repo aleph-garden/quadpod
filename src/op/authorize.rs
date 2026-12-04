@@ -52,29 +52,50 @@ pub async fn check(
     now: SystemTime,
 ) -> Result<AuthRequest, Refusal> {
     let param = |k: &str| params.get(k).map(String::as_str).filter(|v| !v.is_empty());
-    let client_id = param("client_id").ok_or_else(|| Refusal::Page("The request names no client_id.".into()))?;
+    let client_id = param("client_id")
+        .ok_or_else(|| Refusal::Page("The request names no client_id.".into()))?;
     let client = clients
         .resolve(store, client_id, now)
         .await
         .map_err(|e| Refusal::Page(format!("The app could not be identified: {e}.")))?;
-    let redirect_uri = param("redirect_uri").ok_or_else(|| Refusal::Page("The request names no redirect_uri.".into()))?;
+    let redirect_uri = param("redirect_uri")
+        .ok_or_else(|| Refusal::Page("The request names no redirect_uri.".into()))?;
     if !client.allows_redirect(redirect_uri) {
-        return Err(Refusal::Page("The redirect_uri is not one the app declared.".into()));
+        return Err(Refusal::Page(
+            "The redirect_uri is not one the app declared.".into(),
+        ));
     }
     let state = param("state").map(str::to_owned);
-    let refuse = |error: &str| Refusal::Redirect(error_redirect(redirect_uri, error, state.as_deref(), issuer));
+    let refuse = |error: &str| {
+        Refusal::Redirect(error_redirect(
+            redirect_uri,
+            error,
+            state.as_deref(),
+            issuer,
+        ))
+    };
 
     if param("response_type") != Some("code") {
         return Err(refuse("unsupported_response_type"));
     }
-    if client.response_types.as_ref().is_some_and(|t| !t.iter().any(|t| t == "code")) {
+    if client
+        .response_types
+        .as_ref()
+        .is_some_and(|t| !t.iter().any(|t| t == "code"))
+    {
         return Err(refuse("unauthorized_client"));
     }
-    let requested: Vec<&str> = param("scope").unwrap_or_default().split_ascii_whitespace().collect();
+    let requested: Vec<&str> = param("scope")
+        .unwrap_or_default()
+        .split_ascii_whitespace()
+        .collect();
     if !requested.contains(&"openid") || !requested.contains(&"webid") {
         return Err(refuse("invalid_scope"));
     }
-    let granted: Vec<&str> = KNOWN_SCOPES.into_iter().filter(|s| requested.contains(s)).collect();
+    let granted: Vec<&str> = KNOWN_SCOPES
+        .into_iter()
+        .filter(|s| requested.contains(s))
+        .collect();
     if let Some(declared) = &client.scopes {
         if !granted.iter().all(|s| declared.iter().any(|d| d == s)) {
             return Err(refuse("invalid_scope"));
@@ -99,7 +120,9 @@ pub async fn check(
 /// Whether `c` has the shape of an `S256` challenge: the unpadded base64url
 /// encoding of a SHA-256 hash, 43 characters.
 fn is_s256_challenge(c: &str) -> bool {
-    c.len() == 43 && c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    c.len() == 43
+        && c.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// The redirect that hands `code` to the app of `req`.
@@ -113,7 +136,12 @@ pub fn code_redirect(req: &AuthRequest, code: &str, issuer: &str) -> String {
 }
 
 /// The redirect that reports `error` to the app at `redirect_uri`.
-pub fn error_redirect(redirect_uri: &str, error: &str, state: Option<&str>, issuer: &str) -> String {
+pub fn error_redirect(
+    redirect_uri: &str,
+    error: &str,
+    state: Option<&str>,
+    issuer: &str,
+) -> String {
     let mut params = vec![("error", error)];
     if let Some(state) = state {
         params.push(("state", state));
@@ -124,7 +152,9 @@ pub fn error_redirect(redirect_uri: &str, error: &str, state: Option<&str>, issu
 
 /// `uri` with `params` appended to its query, form-encoded.
 pub fn with_query(uri: &str, params: &[(&str, &str)]) -> String {
-    let query = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(params).finish();
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(params)
+        .finish();
     let separator = if uri.contains('?') { '&' } else { '?' };
     format!("{uri}{separator}{query}")
 }
@@ -183,7 +213,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_valid_request_passes_with_the_known_scopes_granted() {
-        let req = run(&[("scope", "profile webid openid offline_access"), ("nonce", "n-0S6")]).await.unwrap();
+        let req = run(&[
+            ("scope", "profile webid openid offline_access"),
+            ("nonce", "n-0S6"),
+        ])
+        .await
+        .unwrap();
         assert_eq!(req.scope, "openid webid offline_access");
         assert_eq!(req.nonce.as_deref(), Some("n-0S6"));
         assert!(!req.prompt_none);
@@ -191,19 +226,32 @@ mod tests {
 
     #[tokio::test]
     async fn an_unlisted_redirect_uri_is_refused_on_the_pods_page_before_anything_else() {
-        let r = run(&[("redirect_uri", "https://app.example/callback/"), ("scope", "")]).await;
+        let r = run(&[
+            ("redirect_uri", "https://app.example/callback/"),
+            ("scope", ""),
+        ])
+        .await;
         assert!(matches!(r, Err(Refusal::Page(_))), "{r:?}");
     }
 
     #[tokio::test]
     async fn an_unknown_client_is_refused_on_the_pods_page() {
-        assert!(matches!(run(&[("client_id", "my-app")]).await, Err(Refusal::Page(_))));
-        assert!(matches!(run(&[("client_id", "")]).await, Err(Refusal::Page(_))));
+        assert!(matches!(
+            run(&[("client_id", "my-app")]).await,
+            Err(Refusal::Page(_))
+        ));
+        assert!(matches!(
+            run(&[("client_id", "")]).await,
+            Err(Refusal::Page(_))
+        ));
     }
 
     #[tokio::test]
     async fn the_implicit_flow_is_refused() {
-        assert_eq!(error_of(run(&[("response_type", "id_token token")]).await), "unsupported_response_type");
+        assert_eq!(
+            error_of(run(&[("response_type", "id_token token")]).await),
+            "unsupported_response_type"
+        );
     }
 
     #[tokio::test]
@@ -213,9 +261,18 @@ mod tests {
 
     #[tokio::test]
     async fn pkce_is_required_with_s256() {
-        assert_eq!(error_of(run(&[("code_challenge", "")]).await), "invalid_request");
-        assert_eq!(error_of(run(&[("code_challenge_method", "plain")]).await), "invalid_request");
-        assert_eq!(error_of(run(&[("code_challenge_method", "")]).await), "invalid_request");
+        assert_eq!(
+            error_of(run(&[("code_challenge", "")]).await),
+            "invalid_request"
+        );
+        assert_eq!(
+            error_of(run(&[("code_challenge_method", "plain")]).await),
+            "invalid_request"
+        );
+        assert_eq!(
+            error_of(run(&[("code_challenge_method", "")]).await),
+            "invalid_request"
+        );
     }
 
     #[test]

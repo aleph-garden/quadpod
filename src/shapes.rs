@@ -278,8 +278,8 @@ pub async fn load(
             // client's to see, and not stable across a re-PUT of this same
             // document either. Back to blank nodes before this graph goes
             // anywhere near rudof or a response body.
-            let ground = Skolemized::from_store(as_quads(&triples))
-                .expect("the store holds no blank node");
+            let ground =
+                Skolemized::from_store(as_quads(&triples)).expect("the store holds no blank node");
             let dataset = ground.deskolemize();
             let bytes = turtle()
                 .serialize(&dataset)
@@ -316,7 +316,11 @@ mod tests {
     fn turtle(ttl: &str) -> Dataset {
         Format::from_content_type("text/turtle")
             .expect("turtle is a supported format")
-            .parse(ttl.as_bytes(), "https://pod.toph.so/n1", crate::rdf::RdfVersion::Rdf11)
+            .parse(
+                ttl.as_bytes(),
+                "https://pod.toph.so/n1",
+                crate::rdf::RdfVersion::Rdf11,
+            )
             .expect("parses")
     }
 
@@ -418,9 +422,15 @@ mod tests {
         let shape = resource(&sp, "/shapes/note");
         let shape_triples = Format::from_content_type("text/turtle")
             .unwrap()
-            .parse(NOTE_SHAPE_VIOLATION.as_bytes(), "https://pod.toph.so/shapes/note", crate::rdf::RdfVersion::Rdf11)
+            .parse(
+                NOTE_SHAPE_VIOLATION.as_bytes(),
+                "https://pod.toph.so/shapes/note",
+                crate::rdf::RdfVersion::Rdf11,
+            )
             .unwrap();
-        put_rdf(&store, &shape, &crate::dataset::triples_of(&shape_triples)).await.unwrap();
+        put_rdf(&store, &shape, &crate::dataset::triples_of(&shape_triples))
+            .await
+            .unwrap();
 
         let c = container(&sp, "/notes/");
         let binding = Format::from_content_type("text/turtle")
@@ -431,7 +441,9 @@ mod tests {
                 crate::rdf::RdfVersion::Rdf11,
             )
             .unwrap();
-        put_rdf(&store, &c, &crate::dataset::triples_of(&binding)).await.unwrap();
+        put_rdf(&store, &c, &crate::dataset::triples_of(&binding))
+            .await
+            .unwrap();
 
         let doc = load(&store, &sp, &c).await.unwrap().expect("a shape");
         assert!(doc.turtle.contains("NodeShape"));
@@ -450,8 +462,13 @@ mod tests {
                 crate::rdf::RdfVersion::Rdf11,
             )
             .unwrap();
-        put_rdf(&store, &c, &crate::dataset::triples_of(&binding)).await.unwrap();
-        assert!(matches!(load(&store, &sp, &c).await, Err(ShapeError::Missing)));
+        put_rdf(&store, &c, &crate::dataset::triples_of(&binding))
+            .await
+            .unwrap();
+        assert!(matches!(
+            load(&store, &sp, &c).await,
+            Err(ShapeError::Missing)
+        ));
     }
 
     /// Two bindings on one container state two policies, and the server has
@@ -470,8 +487,13 @@ mod tests {
                 crate::rdf::RdfVersion::Rdf11,
             )
             .unwrap();
-        put_rdf(&store, &c, &crate::dataset::triples_of(&binding)).await.unwrap();
-        assert!(matches!(load(&store, &sp, &c).await, Err(ShapeError::Unsupported(_))));
+        put_rdf(&store, &c, &crate::dataset::triples_of(&binding))
+            .await
+            .unwrap();
+        assert!(matches!(
+            load(&store, &sp, &c).await,
+            Err(ShapeError::Unsupported(_))
+        ));
     }
 
     /// A binding whose object is a literal, not an IRI, must not be dropped
@@ -492,8 +514,13 @@ mod tests {
                 crate::rdf::RdfVersion::Rdf11,
             )
             .unwrap();
-        put_rdf(&store, &c, &crate::dataset::triples_of(&binding)).await.unwrap();
-        assert!(matches!(load(&store, &sp, &c).await, Err(ShapeError::Unsupported(_))));
+        put_rdf(&store, &c, &crate::dataset::triples_of(&binding))
+            .await
+            .unwrap();
+        assert!(matches!(
+            load(&store, &sp, &c).await,
+            Err(ShapeError::Unsupported(_))
+        ));
     }
 
     /// A shape is never fetched over the network (§8), so a foreign IRI is
@@ -511,8 +538,13 @@ mod tests {
                 crate::rdf::RdfVersion::Rdf11,
             )
             .unwrap();
-        put_rdf(&store, &c, &crate::dataset::triples_of(&binding)).await.unwrap();
-        assert!(matches!(load(&store, &sp, &c).await, Err(ShapeError::Unsupported(_))));
+        put_rdf(&store, &c, &crate::dataset::triples_of(&binding))
+            .await
+            .unwrap();
+        assert!(matches!(
+            load(&store, &sp, &c).await,
+            Err(ShapeError::Unsupported(_))
+        ));
     }
 
     /// The classic prefix-confusion bug: `https://pod.toph.so.evil.example/x`
@@ -535,8 +567,13 @@ mod tests {
                 crate::rdf::RdfVersion::Rdf11,
             )
             .unwrap();
-        put_rdf(&store, &c, &crate::dataset::triples_of(&binding)).await.unwrap();
-        assert!(matches!(load(&store, &sp, &c).await, Err(ShapeError::Unsupported(_))));
+        put_rdf(&store, &c, &crate::dataset::triples_of(&binding))
+            .await
+            .unwrap();
+        assert!(matches!(
+            load(&store, &sp, &c).await,
+            Err(ShapeError::Unsupported(_))
+        ));
     }
 
     /// SHACL-SPARQL turns a shapes document into an SSRF primitive with the
@@ -559,9 +596,15 @@ mod tests {
         let shape = resource(&sp, "/shapes/evil");
         let shape_triples = Format::from_content_type("text/turtle")
             .unwrap()
-            .parse(EVIL_SHAPE_SPARQL.as_bytes(), "https://pod.toph.so/shapes/evil", crate::rdf::RdfVersion::Rdf11)
+            .parse(
+                EVIL_SHAPE_SPARQL.as_bytes(),
+                "https://pod.toph.so/shapes/evil",
+                crate::rdf::RdfVersion::Rdf11,
+            )
             .unwrap();
-        put_rdf(&store, &shape, &crate::dataset::triples_of(&shape_triples)).await.unwrap();
+        put_rdf(&store, &shape, &crate::dataset::triples_of(&shape_triples))
+            .await
+            .unwrap();
 
         let c = container(&sp, "/notes/");
         let binding = Format::from_content_type("text/turtle")
@@ -572,9 +615,14 @@ mod tests {
                 crate::rdf::RdfVersion::Rdf11,
             )
             .unwrap();
-        put_rdf(&store, &c, &crate::dataset::triples_of(&binding)).await.unwrap();
+        put_rdf(&store, &c, &crate::dataset::triples_of(&binding))
+            .await
+            .unwrap();
 
-        assert!(matches!(load(&store, &sp, &c).await, Err(ShapeError::Unsupported(_))));
+        assert!(matches!(
+            load(&store, &sp, &c).await,
+            Err(ShapeError::Unsupported(_))
+        ));
     }
 
     /// SHACL-AF's `sh:SPARQLRule` names its query through `sh:construct`, not
@@ -599,9 +647,15 @@ mod tests {
         let shape = resource(&sp, "/shapes/evil-rule");
         let shape_triples = Format::from_content_type("text/turtle")
             .unwrap()
-            .parse(EVIL_SHAPE_SPARQL_RULE.as_bytes(), "https://pod.toph.so/shapes/evil-rule", crate::rdf::RdfVersion::Rdf11)
+            .parse(
+                EVIL_SHAPE_SPARQL_RULE.as_bytes(),
+                "https://pod.toph.so/shapes/evil-rule",
+                crate::rdf::RdfVersion::Rdf11,
+            )
             .unwrap();
-        put_rdf(&store, &shape, &crate::dataset::triples_of(&shape_triples)).await.unwrap();
+        put_rdf(&store, &shape, &crate::dataset::triples_of(&shape_triples))
+            .await
+            .unwrap();
 
         let c = container(&sp, "/notes/");
         let binding = Format::from_content_type("text/turtle")
@@ -612,9 +666,14 @@ mod tests {
                 crate::rdf::RdfVersion::Rdf11,
             )
             .unwrap();
-        put_rdf(&store, &c, &crate::dataset::triples_of(&binding)).await.unwrap();
+        put_rdf(&store, &c, &crate::dataset::triples_of(&binding))
+            .await
+            .unwrap();
 
-        assert!(matches!(load(&store, &sp, &c).await, Err(ShapeError::Unsupported(_))));
+        assert!(matches!(
+            load(&store, &sp, &c).await,
+            Err(ShapeError::Unsupported(_))
+        ));
     }
 
     /// The refusal is specific to SHACL-SPARQL, an ordinary Core shape,
@@ -626,9 +685,15 @@ mod tests {
         let shape = resource(&sp, "/shapes/note");
         let shape_triples = Format::from_content_type("text/turtle")
             .unwrap()
-            .parse(NOTE_SHAPE_VIOLATION.as_bytes(), "https://pod.toph.so/shapes/note", crate::rdf::RdfVersion::Rdf11)
+            .parse(
+                NOTE_SHAPE_VIOLATION.as_bytes(),
+                "https://pod.toph.so/shapes/note",
+                crate::rdf::RdfVersion::Rdf11,
+            )
             .unwrap();
-        put_rdf(&store, &shape, &crate::dataset::triples_of(&shape_triples)).await.unwrap();
+        put_rdf(&store, &shape, &crate::dataset::triples_of(&shape_triples))
+            .await
+            .unwrap();
 
         let c = container(&sp, "/notes/");
         let binding = Format::from_content_type("text/turtle")
@@ -639,7 +704,9 @@ mod tests {
                 crate::rdf::RdfVersion::Rdf11,
             )
             .unwrap();
-        put_rdf(&store, &c, &crate::dataset::triples_of(&binding)).await.unwrap();
+        put_rdf(&store, &c, &crate::dataset::triples_of(&binding))
+            .await
+            .unwrap();
 
         assert!(load(&store, &sp, &c).await.unwrap().is_some());
     }
@@ -661,7 +728,9 @@ mod tests {
                 crate::rdf::RdfVersion::Rdf11,
             )
             .unwrap();
-        put_rdf(&store, &c, &crate::dataset::triples_of(&binding)).await.unwrap();
+        put_rdf(&store, &c, &crate::dataset::triples_of(&binding))
+            .await
+            .unwrap();
         assert!(load(&store, &sp, &c).await.unwrap().is_none());
     }
 
@@ -676,9 +745,15 @@ mod tests {
         let shape = resource(&sp, "/shapes/note");
         let shape_triples = Format::from_content_type("text/turtle")
             .unwrap()
-            .parse(NOTE_SHAPE_VIOLATION.as_bytes(), "https://pod.toph.so/shapes/note", crate::rdf::RdfVersion::Rdf11)
+            .parse(
+                NOTE_SHAPE_VIOLATION.as_bytes(),
+                "https://pod.toph.so/shapes/note",
+                crate::rdf::RdfVersion::Rdf11,
+            )
             .unwrap();
-        put_rdf(&store, &shape, &crate::dataset::triples_of(&shape_triples)).await.unwrap();
+        put_rdf(&store, &shape, &crate::dataset::triples_of(&shape_triples))
+            .await
+            .unwrap();
 
         let c = container(&sp, "/notes/");
         let binding = Format::from_content_type("text/turtle")
@@ -689,7 +764,9 @@ mod tests {
                 crate::rdf::RdfVersion::Rdf11,
             )
             .unwrap();
-        put_rdf(&store, &c, &crate::dataset::triples_of(&binding)).await.unwrap();
+        put_rdf(&store, &c, &crate::dataset::triples_of(&binding))
+            .await
+            .unwrap();
 
         let doc = load(&store, &sp, &c).await.unwrap().expect("a shape");
         assert!(

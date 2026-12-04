@@ -123,7 +123,9 @@ pub async fn put_dataset(
     let mut shelves: Vec<(ShelfKey, String, Vec<GroundQuad>)> = Vec::new();
     for q in dataset.quads() {
         let t = GroundQuad::new(
-            q.subject.clone(), q.predicate.clone(), q.object.clone(),
+            q.subject.clone(),
+            q.predicate.clone(),
+            q.object.clone(),
             GroundGraphName::DefaultGraph,
         );
         match &q.graph_name {
@@ -148,25 +150,32 @@ pub async fn put_dataset(
     for (key, _, _) in &shelves {
         update.push_str(&format!("DROP SILENT GRAPH <{}>; ", key.graph_iri()));
     }
-    update.push_str(&format!("DROP SILENT GRAPH <{iri}>; DROP SILENT GRAPH <{sys}>; "));
+    update.push_str(&format!(
+        "DROP SILENT GRAPH <{iri}>; DROP SILENT GRAPH <{sys}>; "
+    ));
 
     // One INSERT DATA holding every graph: §5's replacement is one operation,
     // not one per shelf.
     update.push_str("INSERT DATA { ");
     let default_ground = Skolemized::new(default_graph);
-    update.push_str(&format!("GRAPH <{iri}> {{ {} }} ", serialize_for_insert(&default_ground)));
+    update.push_str(&format!(
+        "GRAPH <{iri}> {{ {} }} ",
+        serialize_for_insert(&default_ground)
+    ));
     for (key, _, ts) in &shelves {
         let ground = Skolemized::new(ts.clone());
-        update.push_str(&format!("GRAPH <{}> {{ {} }} ", key.graph_iri(), serialize_for_insert(&ground)));
+        update.push_str(&format!(
+            "GRAPH <{}> {{ {} }} ",
+            key.graph_iri(),
+            serialize_for_insert(&ground)
+        ));
     }
     update.push_str("}; ");
 
     let mt = sparql::Literal::new(&oxigraph::model::Literal::new_simple_literal(
         media_type.media_type(),
     ));
-    let mut registry = format!(
-        "<{iri}> <{SYS_PRESENT}> true . <{iri}> <{SYS_MEDIA_TYPE}> {mt} . "
-    );
+    let mut registry = format!("<{iri}> <{SYS_PRESENT}> true . <{iri}> <{SYS_MEDIA_TYPE}> {mt} . ");
     for (key, name, _) in &shelves {
         // §3.6: `space::GraphName` is sealed so only server-minted types may
         // normally reach an interpolation site; a client-supplied graph name
@@ -256,7 +265,9 @@ pub async fn kind_of(
     // §3.1 writes both in one INSERT DATA, so a binary resource without a
     // media type is that invariant broken. Refusing beats serving bytes under
     // a type the server invented.
-    let mt = stored_media_type(store, r).await?.ok_or(ResourceError::BinaryWithoutMediaType)?;
+    let mt = stored_media_type(store, r)
+        .await?
+        .ok_or(ResourceError::BinaryWithoutMediaType)?;
     Ok(Some(Kind::Binary(mt)))
 }
 
@@ -315,7 +326,9 @@ fn render_bound(t: &oxigraph::model::Term) -> Result<String, ResourceError> {
     match t {
         oxigraph::model::Term::NamedNode(n) => Ok(n.to_string()),
         oxigraph::model::Term::Literal(l) => Ok(sparql::Literal::new(l).to_string()),
-        _ => Err(StoreError::Backend("a solution bound a term the store cannot hold".into()).into()),
+        _ => {
+            Err(StoreError::Backend("a solution bound a term the store cannot hold".into()).into())
+        }
     }
 }
 
@@ -482,10 +495,12 @@ pub async fn get_dataset(
     // from the registry, not from the key, the key is not reversible.
     for key in registered_shelves(store, r).await? {
         let k = key.graph_iri();
-        let names = store.query_triples(&format!(
-            "CONSTRUCT {{ <{k}> <{SYS_GRAPH_NAME}> ?n }} \
+        let names = store
+            .query_triples(&format!(
+                "CONSTRUCT {{ <{k}> <{SYS_GRAPH_NAME}> ?n }} \
              WHERE {{ GRAPH <{sys}> {{ <{k}> <{SYS_GRAPH_NAME}> ?n }} }}"
-        )).await?;
+            ))
+            .await?;
         let Some(name) = names.iter().find_map(|t| match &t.object {
             oxigraph::model::Term::NamedNode(n) => NamedNode::new(n.as_str()).ok(),
             _ => None,
@@ -494,14 +509,19 @@ pub async fn get_dataset(
             // is better than serving content under a name we invented.
             return Err(ResourceError::InvalidIri);
         };
-        for t in store.query_triples(&format!(
-            "CONSTRUCT {{ ?s ?p ?o }} WHERE {{ GRAPH <{k}> {{ ?s ?p ?o }} }}"
-        )).await? {
+        for t in store
+            .query_triples(&format!(
+                "CONSTRUCT {{ ?s ?p ?o }} WHERE {{ GRAPH <{k}> {{ ?s ?p ?o }} }}"
+            ))
+            .await?
+        {
             quads.push(Quad::new(t.subject, t.predicate, t.object, name.clone()));
         }
     }
 
-    Ok(Some(Skolemized::from_store(quads).expect("the store holds no blank node")))
+    Ok(Some(
+        Skolemized::from_store(quads).expect("the store holds no blank node"),
+    ))
 }
 
 /// §6.4: what the representation arrived as, for `*/*` and for the
@@ -514,10 +534,12 @@ pub async fn stored_media_type(
 ) -> Result<Option<crate::rdf::MediaType>, ResourceError> {
     let iri = r.graph_iri();
     let sys = sys_graph_iri(r);
-    let triples = store.query_triples(&format!(
-        "CONSTRUCT {{ <{iri}> <{SYS_MEDIA_TYPE}> ?m }} \
+    let triples = store
+        .query_triples(&format!(
+            "CONSTRUCT {{ <{iri}> <{SYS_MEDIA_TYPE}> ?m }} \
          WHERE {{ GRAPH <{sys}> {{ <{iri}> <{SYS_MEDIA_TYPE}> ?m }} }}"
-    )).await?;
+        ))
+        .await?;
     Ok(triples.iter().find_map(|t| match &t.object {
         oxigraph::model::Term::Literal(l) => crate::rdf::MediaType::parse(l.value()),
         _ => None,
@@ -533,14 +555,19 @@ pub async fn registered_shelves(
 ) -> Result<Vec<ShelfKey>, ResourceError> {
     let iri = r.graph_iri();
     let sys = sys_graph_iri(r);
-    let triples = store.query_triples(&format!(
-        "CONSTRUCT {{ <{iri}> <{SYS_HAS_SUBGRAPH}> ?g }} \
+    let triples = store
+        .query_triples(&format!(
+            "CONSTRUCT {{ <{iri}> <{SYS_HAS_SUBGRAPH}> ?g }} \
          WHERE {{ GRAPH <{sys}> {{ <{iri}> <{SYS_HAS_SUBGRAPH}> ?g }} }}"
-    )).await?;
-    Ok(triples.iter().filter_map(|t| match &t.object {
-        oxigraph::model::Term::NamedNode(n) => Some(ShelfKey::from_registry(n.as_str())),
-        _ => None,
-    }).collect())
+        ))
+        .await?;
+    Ok(triples
+        .iter()
+        .filter_map(|t| match &t.object {
+            oxigraph::model::Term::NamedNode(n) => Some(ShelfKey::from_registry(n.as_str())),
+            _ => None,
+        })
+        .collect())
 }
 
 /// `triples` carries no graph name, and `serialize_for_insert` does not read
@@ -548,11 +575,16 @@ pub async fn registered_shelves(
 /// rendered body), so every quad is tagged `GraphName::DefaultGraph` here
 /// purely to satisfy [`Dataset`]'s shape.
 pub(crate) fn as_quads(triples: &[Triple]) -> Vec<oxigraph::model::Quad> {
-    triples.iter()
-        .map(|t| oxigraph::model::Quad::new(
-            t.subject.clone(), t.predicate.clone(), t.object.clone(),
-            oxigraph::model::GraphName::DefaultGraph,
-        ))
+    triples
+        .iter()
+        .map(|t| {
+            oxigraph::model::Quad::new(
+                t.subject.clone(),
+                t.predicate.clone(),
+                t.object.clone(),
+                oxigraph::model::GraphName::DefaultGraph,
+            )
+        })
         .collect()
 }
 
@@ -699,7 +731,9 @@ pub async fn delete_rdf(
     let iri = g.graph_iri();
     let sys = sys_graph_iri(g);
     store
-        .update(&format!("DROP SILENT GRAPH <{iri}>; DROP SILENT GRAPH <{sys}>"))
+        .update(&format!(
+            "DROP SILENT GRAPH <{iri}>; DROP SILENT GRAPH <{sys}>"
+        ))
         .await?;
     Ok(existed)
 }
@@ -707,9 +741,14 @@ pub async fn delete_rdf(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{space::{AuxKind, AuxUrl, ResourceUrl, StorageSpace, Target}, store::OxigraphStore};
+    use crate::{
+        space::{AuxKind, AuxUrl, ResourceUrl, StorageSpace, Target},
+        store::OxigraphStore,
+    };
 
-    fn sp() -> StorageSpace { StorageSpace::new("https://pod.toph.so/").unwrap() }
+    fn sp() -> StorageSpace {
+        StorageSpace::new("https://pod.toph.so/").unwrap()
+    }
 
     fn res(path: &str) -> crate::space::ResourceUrl {
         match sp().resolve(path).unwrap() {
@@ -720,9 +759,15 @@ mod tests {
     }
 
     fn triples(turtle: &str, base: &str) -> Vec<Triple> {
-        Format::from_content_type("text/turtle").unwrap()
-            .parse(turtle.as_bytes(), base, crate::rdf::RdfVersion::Rdf11).unwrap()
-            .quads().iter().cloned().map(Triple::from).collect()
+        Format::from_content_type("text/turtle")
+            .unwrap()
+            .parse(turtle.as_bytes(), base, crate::rdf::RdfVersion::Rdf11)
+            .unwrap()
+            .quads()
+            .iter()
+            .cloned()
+            .map(Triple::from)
+            .collect()
     }
 
     /// The same fixture in the form `insert_marked` takes. Turtle is
@@ -730,7 +775,8 @@ mod tests {
     /// does; these fixtures hold no blank node, so nothing is rewritten.
     fn ground_triples(turtle: &str, base: &str) -> Vec<GroundQuad> {
         Skolemized::skolemize(&Dataset::new(as_quads(&triples(turtle, base))))
-            .quads().to_vec()
+            .quads()
+            .to_vec()
     }
 
     /// `<s> schema:name "o"` in graph `g`, stored form.
@@ -747,7 +793,11 @@ mod tests {
     /// bounded to auxiliaries (a subject is deleted by `aux::delete_subject`,
     /// which cascades), so the deletion tests below exercise it on one, built
     /// through the only API that can create one.
-    async fn subject_with_acl(store: &OxigraphStore, subject: &ResourceUrl, turtle: &str) -> AuxUrl {
+    async fn subject_with_acl(
+        store: &OxigraphStore,
+        subject: &ResourceUrl,
+        turtle: &str,
+    ) -> AuxUrl {
         put_rdf(store, subject, &[]).await.unwrap();
         let acl = subject.aux(AuxKind::Acl);
         let t = triples(turtle, acl.graph_iri());
@@ -788,14 +838,21 @@ mod tests {
         put_rdf(&store, &foo, &t).await.unwrap();
 
         let got = get_rdf(&store, &foo).await.unwrap().expect("exists");
-        assert_eq!(got.len(), 2, "both triples must survive, not just the named one");
+        assert_eq!(
+            got.len(),
+            2,
+            "both triples must survive, not just the named one"
+        );
 
         let from_blank = got
             .iter()
             .find(|t| matches!(&t.object, oxigraph::model::Term::Literal(l) if l.value() == "x"))
             .expect("the triple that started on a blank node round-tripped");
         assert!(
-            matches!(&from_blank.subject, oxigraph::model::NamedOrBlankNode::NamedNode(_)),
+            matches!(
+                &from_blank.subject,
+                oxigraph::model::NamedOrBlankNode::NamedNode(_)
+            ),
             "a blank node must never reach the store as a blank node"
         );
     }
@@ -804,8 +861,20 @@ mod tests {
     async fn put_replaces_not_appends() {
         let store = OxigraphStore::in_memory().unwrap();
         let foo = res("/foo");
-        put_rdf(&store, &foo, &triples("<#it> <http://schema.org/name> \"A\" .", foo.graph_iri())).await.unwrap();
-        put_rdf(&store, &foo, &triples("<#it> <http://schema.org/name> \"B\" .", foo.graph_iri())).await.unwrap();
+        put_rdf(
+            &store,
+            &foo,
+            &triples("<#it> <http://schema.org/name> \"A\" .", foo.graph_iri()),
+        )
+        .await
+        .unwrap();
+        put_rdf(
+            &store,
+            &foo,
+            &triples("<#it> <http://schema.org/name> \"B\" .", foo.graph_iri()),
+        )
+        .await
+        .unwrap();
         let got = get_rdf(&store, &foo).await.unwrap().unwrap();
         assert_eq!(got.len(), 1);
         assert!(matches!(&got[0].object, oxigraph::model::Term::Literal(l) if l.value() == "B"));
@@ -833,11 +902,19 @@ mod tests {
     async fn exists_many_returns_only_the_present() {
         let store = OxigraphStore::in_memory().unwrap();
         let sp = StorageSpace::new("https://pod.toph.so/").unwrap();
-        let here = match sp.resolve("/here").unwrap() { Target::Resource(r) => r, _ => unreachable!() };
-        let gone = match sp.resolve("/gone").unwrap() { Target::Resource(r) => r, _ => unreachable!() };
+        let here = match sp.resolve("/here").unwrap() {
+            Target::Resource(r) => r,
+            _ => unreachable!(),
+        };
+        let gone = match sp.resolve("/gone").unwrap() {
+            Target::Resource(r) => r,
+            _ => unreachable!(),
+        };
         put_rdf(&store, &here, &[]).await.unwrap();
 
-        let found = exists_many(&store, &[&here as &dyn GraphName, &gone]).await.unwrap();
+        let found = exists_many(&store, &[&here as &dyn GraphName, &gone])
+            .await
+            .unwrap();
         assert_eq!(found.len(), 1);
         assert!(found.contains(here.graph_iri()));
         assert!(!found.contains(gone.graph_iri()));
@@ -850,16 +927,25 @@ mod tests {
     async fn exists_many_agrees_with_exists_on_every_input() {
         let store = OxigraphStore::in_memory().unwrap();
         let sp = StorageSpace::new("https://pod.toph.so/").unwrap();
-        let empty = match sp.resolve("/empty").unwrap() { Target::Resource(r) => r, _ => unreachable!() };
-        let absent = match sp.resolve("/absent").unwrap() { Target::Resource(r) => r, _ => unreachable!() };
+        let empty = match sp.resolve("/empty").unwrap() {
+            Target::Resource(r) => r,
+            _ => unreachable!(),
+        };
+        let absent = match sp.resolve("/absent").unwrap() {
+            Target::Resource(r) => r,
+            _ => unreachable!(),
+        };
         put_rdf(&store, &empty, &[]).await.unwrap();
 
-        let found = exists_many(&store, &[&empty as &dyn GraphName, &absent]).await.unwrap();
+        let found = exists_many(&store, &[&empty as &dyn GraphName, &absent])
+            .await
+            .unwrap();
         for g in [&empty, &absent] {
             assert_eq!(
                 found.contains(g.graph_iri()),
                 exists(&store, g).await.unwrap(),
-                "exists_many disagreed with exists about {}", g.graph_iri()
+                "exists_many disagreed with exists about {}",
+                g.graph_iri()
             );
         }
     }
@@ -875,7 +961,12 @@ mod tests {
     #[tokio::test]
     async fn delete_removes_content_and_presence() {
         let store = OxigraphStore::in_memory().unwrap();
-        let acl = subject_with_acl(&store, &res("/foo"), "<#it> <http://schema.org/name> \"x\" .").await;
+        let acl = subject_with_acl(
+            &store,
+            &res("/foo"),
+            "<#it> <http://schema.org/name> \"x\" .",
+        )
+        .await;
 
         assert!(delete_rdf(&store, &acl).await.unwrap());
         assert!(!exists(&store, &acl).await.unwrap());
@@ -898,7 +989,13 @@ mod tests {
     async fn presence_lives_in_the_system_graph_not_the_user_graph() {
         let store = OxigraphStore::in_memory().unwrap();
         let foo = res("/foo");
-        put_rdf(&store, &foo, &triples("<#it> <http://schema.org/name> \"x\" .", foo.graph_iri())).await.unwrap();
+        put_rdf(
+            &store,
+            &foo,
+            &triples("<#it> <http://schema.org/name> \"x\" .", foo.graph_iri()),
+        )
+        .await
+        .unwrap();
         // the user sees exactly what they wrote
         assert_eq!(get_rdf(&store, &foo).await.unwrap().unwrap().len(), 1);
         // and the marker is elsewhere
@@ -909,8 +1006,20 @@ mod tests {
     async fn insert_marked_accumulates_not_replaces() {
         let store = OxigraphStore::in_memory().unwrap();
         let foo = res("/foo");
-        insert_marked(&store, &foo, &ground_triples("<#a> <http://schema.org/name> \"A\" .", foo.graph_iri())).await.unwrap();
-        insert_marked(&store, &foo, &ground_triples("<#b> <http://schema.org/name> \"B\" .", foo.graph_iri())).await.unwrap();
+        insert_marked(
+            &store,
+            &foo,
+            &ground_triples("<#a> <http://schema.org/name> \"A\" .", foo.graph_iri()),
+        )
+        .await
+        .unwrap();
+        insert_marked(
+            &store,
+            &foo,
+            &ground_triples("<#b> <http://schema.org/name> \"B\" .", foo.graph_iri()),
+        )
+        .await
+        .unwrap();
         let got = get_rdf(&store, &foo).await.unwrap().unwrap();
         assert_eq!(got.len(), 2, "second insert_marked should add, not replace");
     }
@@ -920,10 +1029,18 @@ mod tests {
         let store = OxigraphStore::in_memory().unwrap();
         let blobs = crate::blob::ObjectStoreBlobs::in_memory();
         let foo = res("/foo");
-        insert_marked(&store, &foo, &ground_triples("<#it> <http://schema.org/name> \"x\" .", foo.graph_iri())).await.unwrap();
+        insert_marked(
+            &store,
+            &foo,
+            &ground_triples("<#it> <http://schema.org/name> \"x\" .", foo.graph_iri()),
+        )
+        .await
+        .unwrap();
         assert!(exists(&store, &foo).await.unwrap());
         // A resource is removed by the cascade, not by `delete_rdf`.
-        assert!(crate::aux::delete_subject(&store, &blobs, &foo).await.unwrap());
+        assert!(crate::aux::delete_subject(&store, &blobs, &foo)
+            .await
+            .unwrap());
         assert!(!exists(&store, &foo).await.unwrap());
     }
 
@@ -944,7 +1061,10 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(!exists(&store, &acl).await.unwrap(), "unmarked content must read as absent");
+        assert!(
+            !exists(&store, &acl).await.unwrap(),
+            "unmarked content must read as absent"
+        );
         assert_eq!(get_rdf(&store, &acl).await.unwrap(), None);
 
         // delete_rdf is unconditional, so orphaned content is still removable
@@ -956,7 +1076,10 @@ mod tests {
             ))
             .await
             .unwrap();
-        assert!(remaining.is_empty(), "delete_rdf should remove unmarked content too");
+        assert!(
+            remaining.is_empty(),
+            "delete_rdf should remove unmarked content too"
+        );
     }
 
     // The ASK is scoped to `GRAPH <urn:quadpod:sys:{iri}>`, which is what stops a
@@ -983,7 +1106,11 @@ mod tests {
         let jsonld = crate::rdf::Format::from_content_type("application/ld+json").unwrap();
         let g = oxigraph::model::NamedNode::new("urn:example:g1").unwrap();
         let ds = Skolemized::new(vec![
-            gq("https://pod.toph.so/c/notes#it", "Toph", GroundGraphName::DefaultGraph),
+            gq(
+                "https://pod.toph.so/c/notes#it",
+                "Toph",
+                GroundGraphName::DefaultGraph,
+            ),
             gq("http://example.org/alice", "Alice", g.clone().into()),
         ]);
 
@@ -991,8 +1118,12 @@ mod tests {
 
         let back = get_dataset(&store, &r).await.unwrap().expect("present");
         assert_eq!(back.quads().len(), 2);
-        assert!(back.quads().iter().any(|q| q.graph_name == g.clone().into()),
-            "the graph name came back");
+        assert!(
+            back.quads()
+                .iter()
+                .any(|q| q.graph_name == g.clone().into()),
+            "the graph name came back"
+        );
         assert_eq!(
             stored_media_type(&store, &r).await.unwrap(),
             Some(crate::rdf::MediaType::parse(jsonld.media_type()).unwrap())
@@ -1009,18 +1140,28 @@ mod tests {
         let r = res("/c/notes");
         let ttl = crate::rdf::Format::from_content_type("text/turtle").unwrap();
         let g = oxigraph::model::NamedNode::new("urn:example:g1").unwrap();
-        let with_graph = Skolemized::new(vec![gq("http://example.org/alice", "Alice", g.clone().into())]);
+        let with_graph = Skolemized::new(vec![gq(
+            "http://example.org/alice",
+            "Alice",
+            g.clone().into(),
+        )]);
 
-        put_dataset(&store, &blobs, &r, &with_graph, ttl).await.unwrap();
+        put_dataset(&store, &blobs, &r, &with_graph, ttl)
+            .await
+            .unwrap();
         assert_eq!(registered_shelves(&store, &r).await.unwrap().len(), 1);
 
         // Replace with a document that has no named graph at all.
-        put_dataset(&store, &blobs, &r, &Skolemized::new(vec![]), ttl).await.unwrap();
+        put_dataset(&store, &blobs, &r, &Skolemized::new(vec![]), ttl)
+            .await
+            .unwrap();
         assert!(registered_shelves(&store, &r).await.unwrap().is_empty());
 
         // And the shelf is gone, not merely emptied: write the same graph name
         // again and it must not inherit the old triples.
-        put_dataset(&store, &blobs, &r, &with_graph, ttl).await.unwrap();
+        put_dataset(&store, &blobs, &r, &with_graph, ttl)
+            .await
+            .unwrap();
         let back = get_dataset(&store, &r).await.unwrap().unwrap();
         assert_eq!(back.quads().len(), 1, "no resurrected content");
     }
@@ -1046,7 +1187,11 @@ mod tests {
         let a = oxigraph::model::NamedNode::new("urn:example:a").unwrap();
         let b = oxigraph::model::NamedNode::new("urn:example:b").unwrap();
 
-        let with_a = Skolemized::new(vec![gq("http://example.org/alice", "Alice", a.clone().into())]);
+        let with_a = Skolemized::new(vec![gq(
+            "http://example.org/alice",
+            "Alice",
+            a.clone().into(),
+        )]);
         let with_b = Skolemized::new(vec![gq("http://example.org/bob", "Bob", b.into())]);
 
         put_dataset(&store, &blobs, &r, &with_a, ttl).await.unwrap();
@@ -1054,10 +1199,17 @@ mod tests {
 
         put_dataset(&store, &blobs, &r, &with_b, ttl).await.unwrap();
 
-        let leftover = store.query_triples(&format!(
-            "CONSTRUCT {{ ?s ?p ?o }} WHERE {{ GRAPH <{}> {{ ?s ?p ?o }} }}", key_a.graph_iri()
-        )).await.unwrap();
-        assert!(leftover.is_empty(), "graph A's shelf must be emptied when a replacing write names graph B instead");
+        let leftover = store
+            .query_triples(&format!(
+                "CONSTRUCT {{ ?s ?p ?o }} WHERE {{ GRAPH <{}> {{ ?s ?p ?o }} }}",
+                key_a.graph_iri()
+            ))
+            .await
+            .unwrap();
+        assert!(
+            leftover.is_empty(),
+            "graph A's shelf must be emptied when a replacing write names graph B instead"
+        );
     }
 
     // Module invariant at the top of this file: "existence is a stored fact,
@@ -1071,9 +1223,14 @@ mod tests {
         let r = res("/c/notes");
         let ttl = crate::rdf::Format::from_content_type("text/turtle").unwrap();
 
-        put_dataset(&store, &blobs, &r, &Skolemized::new(vec![]), ttl).await.unwrap();
+        put_dataset(&store, &blobs, &r, &Skolemized::new(vec![]), ttl)
+            .await
+            .unwrap();
 
-        assert!(exists(&store, &r).await.unwrap(), "a graphless dataset write must still mark presence");
+        assert!(
+            exists(&store, &r).await.unwrap(),
+            "a graphless dataset write must still mark presence"
+        );
         assert!(get_dataset(&store, &r).await.unwrap().is_some());
     }
 
@@ -1089,13 +1246,20 @@ mod tests {
         let r = res("/c/notes");
         let ttl = crate::rdf::Format::from_content_type("text/turtle").unwrap();
         let g = oxigraph::model::NamedNode::new("urn:example:valid-name").unwrap();
-        let ds = Skolemized::new(vec![gq("http://example.org/alice", "Alice", g.clone().into())]);
+        let ds = Skolemized::new(vec![gq(
+            "http://example.org/alice",
+            "Alice",
+            g.clone().into(),
+        )]);
 
         put_dataset(&store, &blobs, &r, &ds, ttl).await.unwrap();
 
         let back = get_dataset(&store, &r).await.unwrap().expect("present");
         assert_eq!(back.quads().len(), 1);
-        assert!(back.quads().iter().any(|q| q.graph_name == g.clone().into()));
+        assert!(back
+            .quads()
+            .iter()
+            .any(|q| q.graph_name == g.clone().into()));
     }
 
     // No test before this one writes default-graph content to the same
@@ -1108,14 +1272,26 @@ mod tests {
         let blobs = crate::blob::ObjectStoreBlobs::in_memory();
         let r = res("/c/notes");
         let ttl = crate::rdf::Format::from_content_type("text/turtle").unwrap();
-        let first = Skolemized::new(vec![gq("http://example.org/alice", "Alice", GroundGraphName::DefaultGraph)]);
-        let second = Skolemized::new(vec![gq("http://example.org/bob", "Bob", GroundGraphName::DefaultGraph)]);
+        let first = Skolemized::new(vec![gq(
+            "http://example.org/alice",
+            "Alice",
+            GroundGraphName::DefaultGraph,
+        )]);
+        let second = Skolemized::new(vec![gq(
+            "http://example.org/bob",
+            "Bob",
+            GroundGraphName::DefaultGraph,
+        )]);
 
         put_dataset(&store, &blobs, &r, &first, ttl).await.unwrap();
         put_dataset(&store, &blobs, &r, &second, ttl).await.unwrap();
 
         let back = get_dataset(&store, &r).await.unwrap().unwrap();
-        assert_eq!(back.quads().len(), 1, "second default-graph write should replace, not accumulate");
+        assert_eq!(
+            back.quads().len(),
+            1,
+            "second default-graph write should replace, not accumulate"
+        );
         assert!(
             matches!(&back.quads()[0].object, crate::dataset::GroundTerm::Literal(l) if l.value() == "Bob"),
             "read-back must be the second write's content, not the first's"
@@ -1127,14 +1303,22 @@ mod tests {
 
     #[async_trait::async_trait]
     impl crate::blob::BlobStore for FailingBlobs {
-        async fn put(&self, _: &crate::blob::BlobKey, _: bytes::Bytes)
-            -> Result<(), crate::blob::BlobError> {
+        async fn put(
+            &self,
+            _: &crate::blob::BlobKey,
+            _: bytes::Bytes,
+        ) -> Result<(), crate::blob::BlobError> {
             Err(crate::blob::BlobError::Backend("disk on fire".into()))
         }
-        async fn get(&self, _: &crate::blob::BlobKey)
-            -> Result<Option<bytes::Bytes>, crate::blob::BlobError> { Ok(None) }
-        async fn delete(&self, _: &crate::blob::BlobKey)
-            -> Result<(), crate::blob::BlobError> { Ok(()) }
+        async fn get(
+            &self,
+            _: &crate::blob::BlobKey,
+        ) -> Result<Option<bytes::Bytes>, crate::blob::BlobError> {
+            Ok(None)
+        }
+        async fn delete(&self, _: &crate::blob::BlobKey) -> Result<(), crate::blob::BlobError> {
+            Ok(())
+        }
     }
 
     #[tokio::test]
@@ -1145,13 +1329,18 @@ mod tests {
         let mt = crate::rdf::MediaType::parse("image/png").unwrap();
         let payload = bytes::Bytes::from_static(&[0x00, 0xff, 0xfe, b'\r', b'\n', 0x41]);
 
-        put_blob(&store, &blobs, &r, payload.clone(), &mt).await.unwrap();
+        put_blob(&store, &blobs, &r, payload.clone(), &mt)
+            .await
+            .unwrap();
 
         assert!(exists(&store, &r).await.unwrap());
         assert_eq!(kind_of(&store, &r).await.unwrap(), Some(Kind::Binary(mt)));
         let key = crate::blob::BlobKey::of(&r).unwrap();
         assert_eq!(
-            crate::blob::BlobStore::get(&blobs, &key).await.unwrap().unwrap(),
+            crate::blob::BlobStore::get(&blobs, &key)
+                .await
+                .unwrap()
+                .unwrap(),
             payload,
             "bytes survive exactly — a NUL and invalid UTF-8 are in there on purpose"
         );
@@ -1166,12 +1355,21 @@ mod tests {
         let r = res("/photos/cat.png");
         let mt = crate::rdf::MediaType::parse("image/png").unwrap();
 
-        let err = put_blob(&store, &FailingBlobs, &r, bytes::Bytes::from_static(b"x"), &mt)
-            .await
-            .unwrap_err();
+        let err = put_blob(
+            &store,
+            &FailingBlobs,
+            &r,
+            bytes::Bytes::from_static(b"x"),
+            &mt,
+        )
+        .await
+        .unwrap_err();
 
         assert!(matches!(err, ResourceError::Blob(_)));
-        assert!(!exists(&store, &r).await.unwrap(), "the marker must not have been written");
+        assert!(
+            !exists(&store, &r).await.unwrap(),
+            "the marker must not have been written"
+        );
         assert_eq!(kind_of(&store, &r).await.unwrap(), None);
     }
 
@@ -1188,11 +1386,21 @@ mod tests {
         // `put_rdf`, not `put_dataset`: this task must not depend on Task 6's
         // signature change, and it writes the same presence marker.
         put_rdf(&store, &rdf, &[]).await.unwrap();
-        put_blob(&store, &blobs, &blob, bytes::Bytes::from_static(b"x"),
-                 &crate::rdf::MediaType::parse("text/plain").unwrap()).await.unwrap();
+        put_blob(
+            &store,
+            &blobs,
+            &blob,
+            bytes::Bytes::from_static(b"x"),
+            &crate::rdf::MediaType::parse("text/plain").unwrap(),
+        )
+        .await
+        .unwrap();
 
         assert_eq!(kind_of(&store, &rdf).await.unwrap(), Some(Kind::Rdf));
-        assert!(matches!(kind_of(&store, &blob).await.unwrap(), Some(Kind::Binary(_))));
+        assert!(matches!(
+            kind_of(&store, &blob).await.unwrap(),
+            Some(Kind::Binary(_))
+        ));
         assert_eq!(kind_of(&store, &res("/absent")).await.unwrap(), None);
     }
 
@@ -1204,13 +1412,24 @@ mod tests {
         let store = OxigraphStore::in_memory().unwrap();
         let blobs = crate::blob::ObjectStoreBlobs::in_memory();
         let r = res("/photo");
-        put_blob(&store, &blobs, &r, bytes::Bytes::from_static(b"x"),
-                 &crate::rdf::MediaType::parse("text/plain").unwrap()).await.unwrap();
+        put_blob(
+            &store,
+            &blobs,
+            &r,
+            bytes::Bytes::from_static(b"x"),
+            &crate::rdf::MediaType::parse("text/plain").unwrap(),
+        )
+        .await
+        .unwrap();
 
         let sys = sys_graph_iri(&r);
-        store.update(&format!(
-            "DELETE WHERE {{ GRAPH <{sys}> {{ <{}> <{SYS_MEDIA_TYPE}> ?m }} }}", r.graph_iri()
-        )).await.unwrap();
+        store
+            .update(&format!(
+                "DELETE WHERE {{ GRAPH <{sys}> {{ <{}> <{SYS_MEDIA_TYPE}> ?m }} }}",
+                r.graph_iri()
+            ))
+            .await
+            .unwrap();
 
         assert!(matches!(
             kind_of(&store, &r).await,
@@ -1230,7 +1449,11 @@ mod tests {
         let r = res("/c/notes");
         let ttl = crate::rdf::Format::from_content_type("text/turtle").unwrap();
         let g = oxigraph::model::NamedNode::new("urn:example:g1").unwrap();
-        let ds = Skolemized::new(vec![gq("http://example.org/alice", "Alice", g.clone().into())]);
+        let ds = Skolemized::new(vec![gq(
+            "http://example.org/alice",
+            "Alice",
+            g.clone().into(),
+        )]);
 
         put_dataset(&store, &blobs, &r, &ds, ttl).await.unwrap();
 
@@ -1247,7 +1470,10 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(matches!(get_dataset(&store, &r).await, Err(ResourceError::InvalidIri)));
+        assert!(matches!(
+            get_dataset(&store, &r).await,
+            Err(ResourceError::InvalidIri)
+        ));
     }
 
     // §5.2: PUT replaces the representation including its kind. The assertion
@@ -1261,15 +1487,30 @@ mod tests {
         let key = crate::blob::BlobKey::of(&r).unwrap();
         let ttl = Format::from_content_type("text/turtle").unwrap();
 
-        put_blob(&store, &blobs, &r, bytes::Bytes::from_static(b"x"),
-                 &crate::rdf::MediaType::parse("text/plain").unwrap()).await.unwrap();
-        assert!(crate::blob::BlobStore::get(&blobs, &key).await.unwrap().is_some());
+        put_blob(
+            &store,
+            &blobs,
+            &r,
+            bytes::Bytes::from_static(b"x"),
+            &crate::rdf::MediaType::parse("text/plain").unwrap(),
+        )
+        .await
+        .unwrap();
+        assert!(crate::blob::BlobStore::get(&blobs, &key)
+            .await
+            .unwrap()
+            .is_some());
 
-        put_dataset(&store, &blobs, &r, &Skolemized::new(vec![]), ttl).await.unwrap();
+        put_dataset(&store, &blobs, &r, &Skolemized::new(vec![]), ttl)
+            .await
+            .unwrap();
 
         assert_eq!(kind_of(&store, &r).await.unwrap(), Some(Kind::Rdf));
         assert!(
-            crate::blob::BlobStore::get(&blobs, &key).await.unwrap().is_none(),
+            crate::blob::BlobStore::get(&blobs, &key)
+                .await
+                .unwrap()
+                .is_none(),
             "the superseded object must be gone, not merely unreachable"
         );
     }
@@ -1281,21 +1522,39 @@ mod tests {
         let r = res("/thing");
         let ttl = Format::from_content_type("text/turtle").unwrap();
         let g = oxigraph::model::NamedNode::new("urn:example:g1").unwrap();
-        let ds = Skolemized::new(vec![gq("http://example.org/alice", "Alice", g.clone().into())]);
+        let ds = Skolemized::new(vec![gq(
+            "http://example.org/alice",
+            "Alice",
+            g.clone().into(),
+        )]);
 
         put_dataset(&store, &blobs, &r, &ds, ttl).await.unwrap();
         let shelf = ShelfKey::of(&r, g.as_ref());
 
-        put_blob(&store, &blobs, &r, bytes::Bytes::from_static(b"x"),
-                 &crate::rdf::MediaType::parse("text/plain").unwrap()).await.unwrap();
+        put_blob(
+            &store,
+            &blobs,
+            &r,
+            bytes::Bytes::from_static(b"x"),
+            &crate::rdf::MediaType::parse("text/plain").unwrap(),
+        )
+        .await
+        .unwrap();
 
-        assert!(matches!(kind_of(&store, &r).await.unwrap(), Some(Kind::Binary(_))));
+        assert!(matches!(
+            kind_of(&store, &r).await.unwrap(),
+            Some(Kind::Binary(_))
+        ));
         assert!(registered_shelves(&store, &r).await.unwrap().is_empty());
         // Probed directly: an emptied-but-present shelf is content the next
         // write to the same graph name would inherit.
-        let leftover = store.query_triples(&format!(
-            "CONSTRUCT {{ ?s ?p ?o }} WHERE {{ GRAPH <{}> {{ ?s ?p ?o }} }}", shelf.graph_iri()
-        )).await.unwrap();
+        let leftover = store
+            .query_triples(&format!(
+                "CONSTRUCT {{ ?s ?p ?o }} WHERE {{ GRAPH <{}> {{ ?s ?p ?o }} }}",
+                shelf.graph_iri()
+            ))
+            .await
+            .unwrap();
         assert!(leftover.is_empty());
     }
 
@@ -1308,15 +1567,22 @@ mod tests {
     }
 
     async fn seed(store: &OxigraphStore, r: &ResourceUrl, turtle: &str) {
-        put_rdf(store, r, &triples(turtle, r.graph_iri())).await.unwrap();
+        put_rdf(store, r, &triples(turtle, r.graph_iri()))
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
     async fn a_patch_replaces_exactly_what_it_names() {
         let store = OxigraphStore::in_memory().unwrap();
         let r = res("/profile");
-        seed(&store, &r, "<#me> <http://example.org/email> \"old\" ; \
-                          <http://example.org/name> \"Toph\" .").await;
+        seed(
+            &store,
+            &r,
+            "<#me> <http://example.org/email> \"old\" ; \
+                          <http://example.org/name> \"Toph\" .",
+        )
+        .await;
 
         let patch = patch_of(
             "_:patch a solid:InsertDeletePatch ;\n\
@@ -1326,14 +1592,25 @@ mod tests {
             &r,
         );
 
-        assert_eq!(patch_dataset(&store, &r, &patch).await.unwrap(), PatchResult::Applied);
+        assert_eq!(
+            patch_dataset(&store, &r, &patch).await.unwrap(),
+            PatchResult::Applied
+        );
 
         let back = get_rdf(&store, &r).await.unwrap().expect("exists");
         let rendered: Vec<String> = back.iter().map(|t| t.to_string()).collect();
-        assert!(rendered.iter().any(|t| t.contains("\"new\"")), "{rendered:?}");
-        assert!(!rendered.iter().any(|t| t.contains("\"old\"")), "{rendered:?}");
-        assert!(rendered.iter().any(|t| t.contains("\"Toph\"")),
-            "an untouched triple must survive: {rendered:?}");
+        assert!(
+            rendered.iter().any(|t| t.contains("\"new\"")),
+            "{rendered:?}"
+        );
+        assert!(
+            !rendered.iter().any(|t| t.contains("\"old\"")),
+            "{rendered:?}"
+        );
+        assert!(
+            rendered.iter().any(|t| t.contains("\"Toph\"")),
+            "an untouched triple must survive: {rendered:?}"
+        );
     }
 
     // §6 step 3. The mutant is the obvious implementation as one `DELETE …
@@ -1343,8 +1620,13 @@ mod tests {
     async fn a_mapping_must_be_unique() {
         let store = OxigraphStore::in_memory().unwrap();
         let r = res("/profile");
-        seed(&store, &r, "<#me> <http://example.org/email> \"old\" . \
-                          <#alter> <http://example.org/email> \"old\" .").await;
+        seed(
+            &store,
+            &r,
+            "<#me> <http://example.org/email> \"old\" . \
+                          <#alter> <http://example.org/email> \"old\" .",
+        )
+        .await;
 
         let patch = patch_of(
             "_:patch a solid:InsertDeletePatch ;\n\
@@ -1376,7 +1658,10 @@ mod tests {
             &r,
         );
 
-        assert_eq!(patch_dataset(&store, &r, &patch).await.unwrap(), PatchResult::NoMapping);
+        assert_eq!(
+            patch_dataset(&store, &r, &patch).await.unwrap(),
+            PatchResult::NoMapping
+        );
     }
 
     // §6 step 5: the deletion-presence check IS the write's WHERE clause. The
@@ -1403,8 +1688,10 @@ mod tests {
         );
         let back = get_rdf(&store, &r).await.unwrap().expect("exists");
         assert_eq!(back.len(), 1, "{back:?}");
-        assert!(back[0].to_string().contains("\"old\""),
-            "the email must still be the old one: {back:?}");
+        assert!(
+            back[0].to_string().contains("\"old\""),
+            "the email must still be the old one: {back:?}"
+        );
     }
 
     // §6.1, and the reason variables are indices: a name chosen to close the
@@ -1422,9 +1709,15 @@ mod tests {
             &r,
         );
 
-        assert_eq!(patch_dataset(&store, &r, &patch).await.unwrap(), PatchResult::Applied);
+        assert_eq!(
+            patch_dataset(&store, &r, &patch).await.unwrap(),
+            PatchResult::Applied
+        );
         assert!(
-            !store.ask("ASK { GRAPH <urn:evil> { ?s ?p ?o } }").await.unwrap(),
+            !store
+                .ask("ASK { GRAPH <urn:evil> { ?s ?p ?o } }")
+                .await
+                .unwrap(),
             "no graph the patch named may exist"
         );
         let back = get_rdf(&store, &r).await.unwrap().expect("exists");
@@ -1450,7 +1743,10 @@ mod tests {
             &r,
         );
 
-        assert_eq!(patch_dataset(&store, &r, &patch).await.unwrap(), PatchResult::Applied);
+        assert_eq!(
+            patch_dataset(&store, &r, &patch).await.unwrap(),
+            PatchResult::Applied
+        );
         let back = get_rdf(&store, &r).await.unwrap().expect("exists");
         assert!(
             back.iter().any(|t| t.to_string().contains("\"Charlie\"")),

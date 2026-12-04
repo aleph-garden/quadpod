@@ -42,7 +42,10 @@ pub struct TokenError {
 }
 
 fn refuse(error: &'static str, description: impl Into<String>) -> TokenError {
-    TokenError { error, description: description.into() }
+    TokenError {
+        error,
+        description: description.into(),
+    }
 }
 
 impl TokenEndpoint<'_> {
@@ -55,22 +58,35 @@ impl TokenEndpoint<'_> {
         now: SystemTime,
     ) -> Result<serde_json::Value, TokenError> {
         let param = |k: &str| param(form, k);
-        let grant_type = param("grant_type").ok_or_else(|| refuse("invalid_request", "grant_type is missing"))?;
+        let grant_type = param("grant_type")
+            .ok_or_else(|| refuse("invalid_request", "grant_type is missing"))?;
         if grant_type != "authorization_code" && grant_type != "refresh_token" {
-            return Err(refuse("unsupported_grant_type", "only authorization_code and refresh_token are supported"));
+            return Err(refuse(
+                "unsupported_grant_type",
+                "only authorization_code and refresh_token are supported",
+            ));
         }
-        let proof = dpop.ok_or_else(|| refuse("invalid_dpop_proof", "the request carries no DPoP proof"))?;
+        let proof =
+            dpop.ok_or_else(|| refuse("invalid_dpop_proof", "the request carries no DPoP proof"))?;
         let jkt = crate::auth::verify_dpop_proof(proof, self.url, "POST", unix(now), self.replay)
             .await
             .map_err(|e| refuse("invalid_dpop_proof", e.to_string()))?;
-        let client_id = param("client_id").ok_or_else(|| refuse("invalid_request", "client_id is missing"))?;
+        let client_id =
+            param("client_id").ok_or_else(|| refuse("invalid_request", "client_id is missing"))?;
         let client = self
             .clients
             .resolve(self.store, client_id, now)
             .await
             .map_err(|e| refuse("invalid_client", e.to_string()))?;
-        if client.grant_types.as_ref().is_some_and(|g| !g.iter().any(|g| g == grant_type)) {
-            return Err(refuse("unauthorized_client", format!("the app did not declare the grant type {grant_type}")));
+        if client
+            .grant_types
+            .as_ref()
+            .is_some_and(|g| !g.iter().any(|g| g == grant_type))
+        {
+            return Err(refuse(
+                "unauthorized_client",
+                format!("the app did not declare the grant type {grant_type}"),
+            ));
         }
         if grant_type == "authorization_code" {
             self.exchange_code(form, client_id, &jkt, now).await
@@ -88,24 +104,44 @@ impl TokenEndpoint<'_> {
     ) -> Result<serde_json::Value, TokenError> {
         let param = |k: &str| param(form, k);
         let code = param("code").ok_or_else(|| refuse("invalid_request", "code is missing"))?;
-        let redirect_uri = param("redirect_uri").ok_or_else(|| refuse("invalid_request", "redirect_uri is missing"))?;
-        let verifier = param("code_verifier").ok_or_else(|| refuse("invalid_request", "code_verifier is missing"))?;
+        let redirect_uri = param("redirect_uri")
+            .ok_or_else(|| refuse("invalid_request", "redirect_uri is missing"))?;
+        let verifier = param("code_verifier")
+            .ok_or_else(|| refuse("invalid_request", "code_verifier is missing"))?;
         let grant = match self.codes.redeem(code, now) {
             Redemption::Fresh(grant) => grant,
             Redemption::Replayed { chain } => {
                 if let Some(chain) = chain {
-                    crate::account::delete_chain(self.store, &chain).await.map_err(internal)?;
+                    crate::account::delete_chain(self.store, &chain)
+                        .await
+                        .map_err(internal)?;
                 }
                 return Err(refuse("invalid_grant", "the code was already redeemed"));
             }
-            Redemption::Unknown => return Err(refuse("invalid_grant", "the code is unknown or expired")),
+            Redemption::Unknown => {
+                return Err(refuse("invalid_grant", "the code is unknown or expired"))
+            }
         };
-        if grant.client_id != client_id || grant.redirect_uri != redirect_uri || !pkce_matches(verifier, &grant.challenge) {
-            return Err(refuse("invalid_grant", "the code was issued for another client, redirect URI or verifier"));
+        if grant.client_id != client_id
+            || grant.redirect_uri != redirect_uri
+            || !pkce_matches(verifier, &grant.challenge)
+        {
+            return Err(refuse(
+                "invalid_grant",
+                "the code was issued for another client, redirect URI or verifier",
+            ));
         }
         let refresh = if grant.scope.split(' ').any(|s| s == "offline_access") {
-            let refresh_grant = crate::account::RefreshGrant::start(client_id, jkt, &grant.scope, grant.auth_time, now);
-            let token = crate::account::issue_refresh(self.store, &refresh_grant).await.map_err(internal)?;
+            let refresh_grant = crate::account::RefreshGrant::start(
+                client_id,
+                jkt,
+                &grant.scope,
+                grant.auth_time,
+                now,
+            );
+            let token = crate::account::issue_refresh(self.store, &refresh_grant)
+                .await
+                .map_err(internal)?;
             self.codes.started_chain(code, &refresh_grant.chain);
             Some(token)
         } else {
@@ -122,12 +158,18 @@ impl TokenEndpoint<'_> {
         now: SystemTime,
     ) -> Result<serde_json::Value, TokenError> {
         let param = |k: &str| param(form, k);
-        let token = param("refresh_token").ok_or_else(|| refuse("invalid_request", "refresh_token is missing"))?;
-        let redeemed = crate::account::redeem_refresh(self.store, token, now, |g| g.jkt == jkt && g.client_id == client_id)
-            .await
-            .map_err(internal)?;
+        let token = param("refresh_token")
+            .ok_or_else(|| refuse("invalid_request", "refresh_token is missing"))?;
+        let redeemed = crate::account::redeem_refresh(self.store, token, now, |g| {
+            g.jkt == jkt && g.client_id == client_id
+        })
+        .await
+        .map_err(internal)?;
         let Some((grant, successor)) = redeemed else {
-            return Err(refuse("invalid_grant", "the refresh token is not valid for this client and key"));
+            return Err(refuse(
+                "invalid_grant",
+                "the refresh token is not valid for this client and key",
+            ));
         };
         let code_grant = CodeGrant {
             client_id: grant.client_id,
@@ -141,9 +183,22 @@ impl TokenEndpoint<'_> {
     }
 
     /// The successful response for `grant`, bound to `jkt`.
-    fn response(&self, grant: &CodeGrant, jkt: &str, refresh: Option<String>, now: SystemTime) -> serde_json::Value {
+    fn response(
+        &self,
+        grant: &CodeGrant,
+        jkt: &str,
+        refresh: Option<String>,
+        now: SystemTime,
+    ) -> serde_json::Value {
         let now = unix(now);
-        let access_token = mint_access_token(self.keys, self.space, self.owner, jkt, Some(&grant.client_id), now);
+        let access_token = mint_access_token(
+            self.keys,
+            self.space,
+            self.owner,
+            jkt,
+            Some(&grant.client_id),
+            now,
+        );
         let id_token = mint_id_token(
             self.keys,
             self.space,
@@ -178,12 +233,15 @@ fn param<'a>(form: &'a HashMap<String, String>, k: &str) -> Option<&'a str> {
 /// Whether `verifier` hashes to `challenge` under `S256` (RFC 7636 §4.6).
 fn pkce_matches(verifier: &str, challenge: &str) -> bool {
     use base64::Engine as _;
-    let hashed = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()));
+    let hashed = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(sha2::Sha256::digest(verifier.as_bytes()));
     subtle::ConstantTimeEq::ct_eq(hashed.as_bytes(), challenge.as_bytes()).into()
 }
 
 fn unix(t: SystemTime) -> i64 {
-    t.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs() as i64
+    t.duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
 }
 
 /// A store failure, which the caller cannot fix. The description carries the
@@ -223,7 +281,8 @@ mod tests {
 
     impl Pod {
         async fn new() -> Self {
-            let key_path = std::env::temp_dir().join(format!("op-token-{}.json", uuid::Uuid::new_v4()));
+            let key_path =
+                std::env::temp_dir().join(format!("op-token-{}.json", uuid::Uuid::new_v4()));
             let fetcher = StaticFetcher::serving(APP, document(APP));
             fetcher.put("https://b.example/id", {
                 let mut d = document("https://b.example/id");
@@ -271,25 +330,51 @@ mod tests {
             )
         }
 
-        async fn post(&self, key: &TestClient, pairs: &[(&str, &str)]) -> Result<serde_json::Value, TokenError> {
-            let form: HashMap<String, String> = pairs.iter().map(|(k, v)| ((*k).into(), (*v).into())).collect();
+        async fn post(
+            &self,
+            key: &TestClient,
+            pairs: &[(&str, &str)],
+        ) -> Result<serde_json::Value, TokenError> {
+            let form: HashMap<String, String> = pairs
+                .iter()
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect();
             let proof = key.mint_dpop(URL, "POST", unix(now()), &uuid::Uuid::new_v4().to_string());
             self.endpoint().answer(&form, Some(&proof), now()).await
         }
 
-        async fn exchange(&self, key: &TestClient, code: &str) -> Result<serde_json::Value, TokenError> {
-            self.post(key, &[
-                ("grant_type", "authorization_code"),
-                ("code", code),
-                ("client_id", APP),
-                ("redirect_uri", "https://app.example/callback"),
-                ("code_verifier", VERIFIER),
-            ])
+        async fn exchange(
+            &self,
+            key: &TestClient,
+            code: &str,
+        ) -> Result<serde_json::Value, TokenError> {
+            self.post(
+                key,
+                &[
+                    ("grant_type", "authorization_code"),
+                    ("code", code),
+                    ("client_id", APP),
+                    ("redirect_uri", "https://app.example/callback"),
+                    ("code_verifier", VERIFIER),
+                ],
+            )
             .await
         }
 
-        async fn refresh(&self, key: &TestClient, token: &str) -> Result<serde_json::Value, TokenError> {
-            self.post(key, &[("grant_type", "refresh_token"), ("refresh_token", token), ("client_id", APP)]).await
+        async fn refresh(
+            &self,
+            key: &TestClient,
+            token: &str,
+        ) -> Result<serde_json::Value, TokenError> {
+            self.post(
+                key,
+                &[
+                    ("grant_type", "refresh_token"),
+                    ("refresh_token", token),
+                    ("client_id", APP),
+                ],
+            )
+            .await
         }
     }
 
@@ -306,7 +391,12 @@ mod tests {
     fn claims(token: &str) -> serde_json::Value {
         use base64::Engine as _;
         let segment = token.split('.').nth(1).unwrap();
-        serde_json::from_slice(&base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(segment).unwrap()).unwrap()
+        serde_json::from_slice(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(segment)
+                .unwrap(),
+        )
+        .unwrap()
     }
 
     #[tokio::test]
@@ -315,7 +405,10 @@ mod tests {
         let key = TestClient::new();
         let body = pod.exchange(&key, &pod.code("openid webid")).await.unwrap();
         assert_eq!(body["token_type"], "DPoP");
-        assert!(body.get("refresh_token").is_none(), "no offline_access, no refresh token");
+        assert!(
+            body.get("refresh_token").is_none(),
+            "no offline_access, no refresh token"
+        );
         let at = claims(body["access_token"].as_str().unwrap());
         assert_eq!(at["cnf"]["jkt"], key.jkt());
         assert_eq!(at["aud"], json!(["solid", APP]));
@@ -329,7 +422,8 @@ mod tests {
     #[tokio::test]
     async fn the_grant_type_is_checked_before_anything_else() {
         let pod = Pod::new().await;
-        let form: HashMap<String, String> = [("grant_type".to_owned(), "password".to_owned())].into();
+        let form: HashMap<String, String> =
+            [("grant_type".to_owned(), "password".to_owned())].into();
         let err = pod.endpoint().answer(&form, None, now()).await.unwrap_err();
         assert_eq!(err.error, "unsupported_grant_type");
     }
@@ -348,8 +442,18 @@ mod tests {
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
         .collect();
-        assert_eq!(pod.endpoint().answer(&form, None, now()).await.unwrap_err().error, "invalid_dpop_proof");
-        assert!(pod.exchange(&TestClient::new(), &code).await.is_ok(), "the code stayed redeemable");
+        assert_eq!(
+            pod.endpoint()
+                .answer(&form, None, now())
+                .await
+                .unwrap_err()
+                .error,
+            "invalid_dpop_proof"
+        );
+        assert!(
+            pod.exchange(&TestClient::new(), &code).await.is_ok(),
+            "the code stayed redeemable"
+        );
     }
 
     #[tokio::test]
@@ -369,8 +473,15 @@ mod tests {
             .map(|(k, v)| (k.to_owned(), v.to_owned()))
             .collect()
         };
-        assert!(pod.endpoint().answer(&form(&pod.code("openid webid")), Some(&proof), now()).await.is_ok());
-        let again = pod.endpoint().answer(&form(&pod.code("openid webid")), Some(&proof), now()).await;
+        assert!(pod
+            .endpoint()
+            .answer(&form(&pod.code("openid webid")), Some(&proof), now())
+            .await
+            .is_ok());
+        let again = pod
+            .endpoint()
+            .answer(&form(&pod.code("openid webid")), Some(&proof), now())
+            .await;
         assert_eq!(again.unwrap_err().error, "invalid_dpop_proof");
     }
 
@@ -379,23 +490,32 @@ mod tests {
         let pod = Pod::new().await;
         let key = TestClient::new();
         let wrong = pod
-            .post(&key, &[
-                ("grant_type", "authorization_code"),
-                ("code", &pod.code("openid webid")),
-                ("client_id", APP),
-                ("redirect_uri", "https://app.example/callback"),
-                ("code_verifier", "not-the-verifier-not-the-verifier-not-the-v"),
-            ])
+            .post(
+                &key,
+                &[
+                    ("grant_type", "authorization_code"),
+                    ("code", &pod.code("openid webid")),
+                    ("client_id", APP),
+                    ("redirect_uri", "https://app.example/callback"),
+                    (
+                        "code_verifier",
+                        "not-the-verifier-not-the-verifier-not-the-v",
+                    ),
+                ],
+            )
             .await;
         assert_eq!(wrong.unwrap_err().error, "invalid_grant");
         let other = pod
-            .post(&key, &[
-                ("grant_type", "authorization_code"),
-                ("code", &pod.code("openid webid")),
-                ("client_id", "https://b.example/id"),
-                ("redirect_uri", "https://app.example/callback"),
-                ("code_verifier", VERIFIER),
-            ])
+            .post(
+                &key,
+                &[
+                    ("grant_type", "authorization_code"),
+                    ("code", &pod.code("openid webid")),
+                    ("client_id", "https://b.example/id"),
+                    ("redirect_uri", "https://app.example/callback"),
+                    ("code_verifier", VERIFIER),
+                ],
+            )
             .await;
         assert_eq!(other.unwrap_err().error, "invalid_grant");
     }
@@ -407,8 +527,14 @@ mod tests {
         let code = pod.code("openid webid offline_access");
         let first = pod.exchange(&key, &code).await.unwrap();
         let refresh = first["refresh_token"].as_str().unwrap().to_owned();
-        assert_eq!(pod.exchange(&key, &code).await.unwrap_err().error, "invalid_grant");
-        assert_eq!(pod.refresh(&key, &refresh).await.unwrap_err().error, "invalid_grant");
+        assert_eq!(
+            pod.exchange(&key, &code).await.unwrap_err().error,
+            "invalid_grant"
+        );
+        assert_eq!(
+            pod.refresh(&key, &refresh).await.unwrap_err().error,
+            "invalid_grant"
+        );
     }
 
     #[tokio::test]
@@ -425,35 +551,70 @@ mod tests {
             },
             now() - Duration::from_secs(61),
         );
-        assert_eq!(pod.exchange(&TestClient::new(), &code).await.unwrap_err().error, "invalid_grant");
+        assert_eq!(
+            pod.exchange(&TestClient::new(), &code)
+                .await
+                .unwrap_err()
+                .error,
+            "invalid_grant"
+        );
     }
 
     #[tokio::test]
     async fn a_refresh_rotates_and_needs_the_same_key() {
         let pod = Pod::new().await;
         let key = TestClient::new();
-        let r1 = pod.exchange(&key, &pod.code("openid webid offline_access")).await.unwrap()["refresh_token"]
+        let r1 = pod
+            .exchange(&key, &pod.code("openid webid offline_access"))
+            .await
+            .unwrap()["refresh_token"]
             .as_str()
             .unwrap()
             .to_owned();
-        assert_eq!(pod.refresh(&TestClient::new(), &r1).await.unwrap_err().error, "invalid_grant", "another key");
-        let body = pod.refresh(&key, &r1).await.expect("the right key still refreshes");
+        assert_eq!(
+            pod.refresh(&TestClient::new(), &r1)
+                .await
+                .unwrap_err()
+                .error,
+            "invalid_grant",
+            "another key"
+        );
+        let body = pod
+            .refresh(&key, &r1)
+            .await
+            .expect("the right key still refreshes");
         let r2 = body["refresh_token"].as_str().unwrap().to_owned();
         assert_ne!(r1, r2);
         assert!(body["id_token"].is_string() && body["access_token"].is_string());
-        assert_eq!(pod.refresh(&key, &r1).await.unwrap_err().error, "invalid_grant", "r1 was rotated away");
-        assert_eq!(pod.refresh(&key, &r2).await.unwrap_err().error, "invalid_grant", "reuse ended the chain");
+        assert_eq!(
+            pod.refresh(&key, &r1).await.unwrap_err().error,
+            "invalid_grant",
+            "r1 was rotated away"
+        );
+        assert_eq!(
+            pod.refresh(&key, &r2).await.unwrap_err().error,
+            "invalid_grant",
+            "reuse ended the chain"
+        );
     }
 
     #[tokio::test]
     async fn a_refresh_after_revocation_is_refused() {
         let pod = Pod::new().await;
         let key = TestClient::new();
-        let r1 = pod.exchange(&key, &pod.code("openid webid offline_access")).await.unwrap()["refresh_token"]
+        let r1 = pod
+            .exchange(&key, &pod.code("openid webid offline_access"))
+            .await
+            .unwrap()["refresh_token"]
             .as_str()
             .unwrap()
             .to_owned();
-        crate::account::revoke(&pod.store, APP, now()).await.unwrap();
-        assert_eq!(pod.refresh(&key, &r1).await.unwrap_err().error, "invalid_grant");
+        crate::account::revoke(&pod.store, APP, now())
+            .await
+            .unwrap();
+        assert_eq!(
+            pod.refresh(&key, &r1).await.unwrap_err().error,
+            "invalid_grant"
+        );
     }
 }

@@ -5,18 +5,29 @@ use super::fixture::*;
 #[tokio::test]
 async fn put_turtle_then_get_jsonld_negotiates() {
     let f = fixture().await;
-    let put = f.owner_request("PUT", "/foo")
+    let put = f
+        .owner_request("PUT", "/foo")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"Toph\" .")).unwrap();
+        .body(Body::from("<#it> <http://schema.org/name> \"Toph\" ."))
+        .unwrap();
     let put_res = f.app.clone().oneshot(put).await.unwrap();
     assert_eq!(put_res.status(), StatusCode::CREATED);
-    assert_eq!(put_res.headers().get(header::LOCATION).unwrap(), "https://pod.toph.so/foo");
+    assert_eq!(
+        put_res.headers().get(header::LOCATION).unwrap(),
+        "https://pod.toph.so/foo"
+    );
 
-    let get = f.owner_request("GET", "/foo")
-        .header(header::ACCEPT, "application/ld+json").body(Body::empty()).unwrap();
+    let get = f
+        .owner_request("GET", "/foo")
+        .header(header::ACCEPT, "application/ld+json")
+        .body(Body::empty())
+        .unwrap();
     let res = f.app.oneshot(get).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
-    assert_eq!(res.headers().get(header::CONTENT_TYPE).unwrap(), "application/ld+json");
+    assert_eq!(
+        res.headers().get(header::CONTENT_TYPE).unwrap(),
+        "application/ld+json"
+    );
     assert!(body_string(res).await.contains("schema.org/name"));
 }
 
@@ -27,8 +38,16 @@ async fn put_turtle_then_get_jsonld_negotiates() {
 async fn a_write_with_content_and_no_content_type_is_a_400() {
     let f = fixture().await;
     for (method, path) in [("PUT", "/x"), ("POST", "/")] {
-        let res = f.app.clone().oneshot(f.owner_request(method, path)
-            .body(Body::from("hello")).unwrap()).await.unwrap();
+        let res = f
+            .app
+            .clone()
+            .oneshot(
+                f.owner_request(method, path)
+                    .body(Body::from("hello"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{method} {path}");
     }
 }
@@ -41,14 +60,30 @@ async fn a_write_with_content_and_no_content_type_is_a_400() {
 #[tokio::test]
 async fn a_content_type_that_is_not_a_media_type_is_a_415_and_stores_nothing() {
     let f = fixture().await;
-    let res = f.app.clone().oneshot(f.owner_request("PUT", "/evil")
-        .header(header::CONTENT_TYPE, r#"text/plain;x=""#)
-        .body(Body::from("x")).unwrap()).await.unwrap();
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("PUT", "/evil")
+                .header(header::CONTENT_TYPE, r#"text/plain;x=""#)
+                .body(Body::from("x"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
 
-    let res = f.app.clone().oneshot(f.owner_request("GET", "/evil")
-        .body(Body::empty()).unwrap()).await.unwrap();
-    assert_eq!(res.status(), StatusCode::NOT_FOUND, "nothing may have been stored");
+    let res = f
+        .app
+        .clone()
+        .oneshot(f.owner_request("GET", "/evil").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        res.status(),
+        StatusCode::NOT_FOUND,
+        "nothing may have been stored"
+    );
 }
 
 // §8.5: an ACL the PDP cannot parse is not an ACL.
@@ -56,9 +91,17 @@ async fn a_content_type_that_is_not_a_media_type_is_a_415_and_stores_nothing() {
 async fn a_non_rdf_body_on_an_auxiliary_is_a_415() {
     let f = fixture().await;
     f.put_turtle("/subject", "").await;
-    let res = f.app.clone().oneshot(f.owner_request("PUT", "/.aux/subject.acl")
-        .header(header::CONTENT_TYPE, "text/plain")
-        .body(Body::from("x")).unwrap()).await.unwrap();
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("PUT", "/.aux/subject.acl")
+                .header(header::CONTENT_TYPE, "text/plain")
+                .body(Body::from("x"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
 }
 
@@ -66,34 +109,55 @@ async fn a_non_rdf_body_on_an_auxiliary_is_a_415() {
 #[tokio::test]
 async fn posting_a_non_rdf_body_as_a_container_is_a_400() {
     let f = fixture().await;
-    let res = f.app.clone().oneshot(f.owner_request("POST", "/")
-        .header(header::CONTENT_TYPE, "text/plain")
-        .header(header::LINK, "<http://www.w3.org/ns/ldp#BasicContainer>; rel=\"type\"")
-        .body(Body::from("x")).unwrap()).await.unwrap();
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("POST", "/")
+                .header(header::CONTENT_TYPE, "text/plain")
+                .header(
+                    header::LINK,
+                    "<http://www.w3.org/ns/ldp#BasicContainer>; rel=\"type\"",
+                )
+                .body(Body::from("x"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
 async fn get_default_accept_is_turtle() {
     let f = fixture().await;
-    let put = f.owner_request("PUT", "/foo")
+    let put = f
+        .owner_request("PUT", "/foo")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"Toph\" .")).unwrap();
+        .body(Body::from("<#it> <http://schema.org/name> \"Toph\" ."))
+        .unwrap();
     f.app.clone().oneshot(put).await.unwrap();
     let get = f.owner_request("GET", "/foo").body(Body::empty()).unwrap();
     let res = f.app.oneshot(get).await.unwrap();
-    assert_eq!(res.headers().get(header::CONTENT_TYPE).unwrap(), "text/turtle");
+    assert_eq!(
+        res.headers().get(header::CONTENT_TYPE).unwrap(),
+        "text/turtle"
+    );
 }
 
 #[tokio::test]
 async fn get_unsupported_accept_is_406() {
     let f = fixture().await;
-    let put = f.owner_request("PUT", "/foo")
+    let put = f
+        .owner_request("PUT", "/foo")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"Toph\" .")).unwrap();
+        .body(Body::from("<#it> <http://schema.org/name> \"Toph\" ."))
+        .unwrap();
     f.app.clone().oneshot(put).await.unwrap();
-    let get = f.owner_request("GET", "/foo")
-        .header(header::ACCEPT, "image/png").body(Body::empty()).unwrap();
+    let get = f
+        .owner_request("GET", "/foo")
+        .header(header::ACCEPT, "image/png")
+        .body(Body::empty())
+        .unwrap();
     let res = f.app.oneshot(get).await.unwrap();
     assert_eq!(res.status(), StatusCode::NOT_ACCEPTABLE);
 }
@@ -104,8 +168,11 @@ async fn get_unsupported_accept_is_406() {
 #[tokio::test]
 async fn put_of_a_valid_but_unrecognised_media_type_stores_it_as_a_blob() {
     let f = fixture().await;
-    let put = f.owner_request("PUT", "/foo")
-        .header(header::CONTENT_TYPE, "application/json").body(Body::from("{}")).unwrap();
+    let put = f
+        .owner_request("PUT", "/foo")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from("{}"))
+        .unwrap();
     let res = f.app.oneshot(put).await.unwrap();
     assert_eq!(res.status(), StatusCode::CREATED);
 }

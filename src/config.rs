@@ -52,7 +52,11 @@ pub struct Config {
     /// Trusted access-token issuer. Repeatable; may also be given as a
     /// comma-separated list via the environment variable. Empty = open
     /// federation (any issuer may proceed to the WebID-issuer binding check).
-    #[arg(long = "trusted-issuer", env = "POD_TRUSTED_ISSUERS", value_delimiter = ',')]
+    #[arg(
+        long = "trusted-issuer",
+        env = "POD_TRUSTED_ISSUERS",
+        value_delimiter = ','
+    )]
     pub trusted_issuers: Vec<String>,
 
     /// A host the operator vouches for: the private-IP filter and the
@@ -61,7 +65,11 @@ pub struct Config {
     /// else, redirect refusal, IP pinning, body cap, timeout, still
     /// applies. Pair it with `--trusted-issuer` so an untrusted issuer is
     /// rejected before any fetch is attempted.
-    #[arg(long = "allow-insecure-host", env = "POD_ALLOW_INSECURE_HOSTS", value_delimiter = ',')]
+    #[arg(
+        long = "allow-insecure-host",
+        env = "POD_ALLOW_INSECURE_HOSTS",
+        value_delimiter = ','
+    )]
     pub allow_insecure_hosts: Vec<String>,
 
     /// Address to bind. Plain HTTP, keep it behind the reverse proxy.
@@ -341,8 +349,10 @@ fn with_defaults(
     mut cmd: clap::Command,
     defaults: &std::collections::BTreeMap<&'static str, Vec<String>>,
 ) -> clap::Command {
-    let subcommands: Vec<String> =
-        cmd.get_subcommands().map(|s| s.get_name().to_string()).collect();
+    let subcommands: Vec<String> = cmd
+        .get_subcommands()
+        .map(|s| s.get_name().to_string())
+        .collect();
     for name in subcommands {
         cmd = cmd.mut_subcommand(name, |s| with_defaults(s, defaults));
     }
@@ -389,7 +399,11 @@ fn blame_file(
     };
     // clap renders the argument as it appears on the command line, e.g.
     // "--listen <LISTEN>"; only the flag itself is a stable key.
-    let long = arg.trim_start_matches("--").split([' ', '=', '<']).next().unwrap();
+    let long = arg
+        .trim_start_matches("--")
+        .split([' ', '=', '<'])
+        .next()
+        .unwrap();
     let Some((key, values)) = from_file.get(long) else {
         return err;
     };
@@ -402,7 +416,9 @@ fn blame_file(
     // clap's own text is the whole message; only its framing as a standalone
     // error is undone before it is nested inside this one.
     let rendered = err.to_string();
-    let mut msg = rendered.strip_prefix("error: ").unwrap_or(rendered.as_str());
+    let mut msg = rendered
+        .strip_prefix("error: ")
+        .unwrap_or(rendered.as_str());
     msg = msg.trim_end();
     if let Some(stripped) = msg.strip_suffix("For more information, try '--help'.") {
         msg = stripped.trim_end();
@@ -493,9 +509,7 @@ impl Config {
     /// `.map(str::trim).filter(|s| !s.is_empty())` as above), any rejected
     /// entry reaching `main.rs` was a real, non-blank string the operator
     /// typed, not comma-separated-list noise.
-    pub fn try_fetch_policy(
-        &self,
-    ) -> (crate::auth::safe_fetch::FetchPolicy, Vec<String>) {
+    pub fn try_fetch_policy(&self) -> (crate::auth::safe_fetch::FetchPolicy, Vec<String>) {
         crate::auth::safe_fetch::FetchPolicy::try_with_insecure_hosts(
             self.allow_insecure_hosts
                 .iter()
@@ -511,7 +525,9 @@ impl Config {
     pub fn blobs(&self) -> Result<std::sync::Arc<dyn crate::blob::BlobStore>, String> {
         let spec = self.blob_store.trim();
         if spec == "memory" {
-            return Ok(std::sync::Arc::new(crate::blob::ObjectStoreBlobs::in_memory()));
+            return Ok(std::sync::Arc::new(
+                crate::blob::ObjectStoreBlobs::in_memory(),
+            ));
         }
         if let Some(dir) = spec.strip_prefix("local:") {
             return crate::blob::ObjectStoreBlobs::local(std::path::Path::new(dir))
@@ -576,8 +592,8 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::Parser;
     use crate::space::GraphName;
+    use clap::Parser;
 
     fn parse(args: &[&str]) -> Result<Config, clap::Error> {
         Config::try_parse_from(std::iter::once("quadpod").chain(args.iter().copied()))
@@ -621,9 +637,12 @@ mod tests {
         assert!(FileConfig::read(&p).is_err());
         std::fs::remove_file(&p).ok();
         assert!(parse(&[
-            "--owner-webid", "https://a.example/#me",
-            "--expected-audience", "https://pod.toph.so/",
-        ]).is_err());
+            "--owner-webid",
+            "https://a.example/#me",
+            "--expected-audience",
+            "https://pod.toph.so/",
+        ])
+        .is_err());
     }
 
     #[test]
@@ -649,12 +668,18 @@ mod tests {
     #[test]
     fn flags_populate_every_field() {
         let c = parse(&[
-            "--base-uri", "https://pod.toph.so/",
-            "--owner-webid", "https://alice.example/card#me",
-            "--trusted-issuer", "https://idp.example/",
-            "--trusted-issuer", "https://other.example/",
-            "--listen", "0.0.0.0:8080",
-        ]).expect("parses");
+            "--base-uri",
+            "https://pod.toph.so/",
+            "--owner-webid",
+            "https://alice.example/card#me",
+            "--trusted-issuer",
+            "https://idp.example/",
+            "--trusted-issuer",
+            "https://other.example/",
+            "--listen",
+            "0.0.0.0:8080",
+        ])
+        .expect("parses");
         assert_eq!(c.base_uri.root().graph_iri(), "https://pod.toph.so/");
         assert_eq!(c.owner_webid, "https://alice.example/card#me");
         assert_eq!(c.trusted_issuers.len(), 2);
@@ -672,9 +697,12 @@ mod tests {
     #[test]
     fn populated_issuer_list_becomes_the_allowlist() {
         let c = parse(&[
-            "--owner-webid", "https://alice.example/card#me",
-            "--trusted-issuer", "https://idp.example/",
-        ]).unwrap();
+            "--owner-webid",
+            "https://alice.example/card#me",
+            "--trusted-issuer",
+            "https://idp.example/",
+        ])
+        .unwrap();
         let set = c.auth_config().trusted_issuers.expect("allowlist");
         assert!(set.contains("https://idp.example/"));
     }
@@ -699,10 +727,14 @@ mod tests {
         assert!(c.allow_insecure_hosts.is_empty());
 
         let c = parse(&[
-            "--owner-webid", "https://alice.example/card#me",
-            "--allow-insecure-host", "localhost:3001",
-            "--allow-insecure-host", "css.local",
-        ]).unwrap();
+            "--owner-webid",
+            "https://alice.example/card#me",
+            "--allow-insecure-host",
+            "localhost:3001",
+            "--allow-insecure-host",
+            "css.local",
+        ])
+        .unwrap();
         assert_eq!(c.allow_insecure_hosts, vec!["localhost:3001", "css.local"]);
     }
 
@@ -715,9 +747,12 @@ mod tests {
     #[test]
     fn fetch_policy_trims_and_drops_empty_insecure_host_entries() {
         let c = parse(&[
-            "--owner-webid", "https://alice.example/card#me",
-            "--allow-insecure-host", "localhost:3001, css.local,,",
-        ]).unwrap();
+            "--owner-webid",
+            "https://alice.example/card#me",
+            "--allow-insecure-host",
+            "localhost:3001, css.local,,",
+        ])
+        .unwrap();
         assert_eq!(
             c.allow_insecure_hosts,
             vec!["localhost:3001", " css.local", "", ""],
@@ -736,9 +771,12 @@ mod tests {
     #[test]
     fn try_fetch_policy_reports_entries_it_could_not_understand() {
         let c = parse(&[
-            "--owner-webid", "https://alice.example/card#me",
-            "--allow-insecure-host", "localhost:3001,localhost:99999",
-        ]).unwrap();
+            "--owner-webid",
+            "https://alice.example/card#me",
+            "--allow-insecure-host",
+            "localhost:3001,localhost:99999",
+        ])
+        .unwrap();
         let (policy, rejected) = c.try_fetch_policy();
         assert_eq!(rejected, vec!["localhost:99999".to_string()]);
         assert_eq!(
@@ -757,88 +795,117 @@ mod tests {
     #[test]
     fn reset_root_acl_bare_flag_is_true() {
         let c = parse(&[
-            "--owner-webid", "https://alice.example/card#me",
+            "--owner-webid",
+            "https://alice.example/card#me",
             "--reset-root-acl",
-        ]).unwrap();
+        ])
+        .unwrap();
         assert!(c.reset_root_acl);
     }
 
     #[test]
     fn reset_root_acl_with_true_value() {
         let c = parse(&[
-            "--owner-webid", "https://alice.example/card#me",
-            "--reset-root-acl", "true",
-        ]).unwrap();
+            "--owner-webid",
+            "https://alice.example/card#me",
+            "--reset-root-acl",
+            "true",
+        ])
+        .unwrap();
         assert!(c.reset_root_acl);
     }
 
     #[test]
     fn reset_root_acl_with_false_value() {
         let c = parse(&[
-            "--owner-webid", "https://alice.example/card#me",
-            "--reset-root-acl", "false",
-        ]).unwrap();
+            "--owner-webid",
+            "https://alice.example/card#me",
+            "--reset-root-acl",
+            "false",
+        ])
+        .unwrap();
         assert!(!c.reset_root_acl);
     }
 
     #[test]
     fn reset_root_acl_with_1_value() {
         let c = parse(&[
-            "--owner-webid", "https://alice.example/card#me",
-            "--reset-root-acl", "1",
-        ]).unwrap();
+            "--owner-webid",
+            "https://alice.example/card#me",
+            "--reset-root-acl",
+            "1",
+        ])
+        .unwrap();
         assert!(c.reset_root_acl);
     }
 
     #[test]
     fn reset_root_acl_with_0_value() {
         let c = parse(&[
-            "--owner-webid", "https://alice.example/card#me",
-            "--reset-root-acl", "0",
-        ]).unwrap();
+            "--owner-webid",
+            "https://alice.example/card#me",
+            "--reset-root-acl",
+            "0",
+        ])
+        .unwrap();
         assert!(!c.reset_root_acl);
     }
 
     #[test]
     fn reset_root_acl_with_yes_value() {
         let c = parse(&[
-            "--owner-webid", "https://alice.example/card#me",
-            "--reset-root-acl", "yes",
-        ]).unwrap();
+            "--owner-webid",
+            "https://alice.example/card#me",
+            "--reset-root-acl",
+            "yes",
+        ])
+        .unwrap();
         assert!(c.reset_root_acl);
     }
 
     #[test]
     fn reset_root_acl_with_no_value() {
         let c = parse(&[
-            "--owner-webid", "https://alice.example/card#me",
-            "--reset-root-acl", "no",
-        ]).unwrap();
+            "--owner-webid",
+            "https://alice.example/card#me",
+            "--reset-root-acl",
+            "no",
+        ])
+        .unwrap();
         assert!(!c.reset_root_acl);
     }
 
     #[test]
     fn reset_root_acl_with_on_value() {
         let c = parse(&[
-            "--owner-webid", "https://alice.example/card#me",
-            "--reset-root-acl", "on",
-        ]).unwrap();
+            "--owner-webid",
+            "https://alice.example/card#me",
+            "--reset-root-acl",
+            "on",
+        ])
+        .unwrap();
         assert!(c.reset_root_acl);
     }
 
     #[test]
     fn reset_root_acl_with_off_value() {
         let c = parse(&[
-            "--owner-webid", "https://alice.example/card#me",
-            "--reset-root-acl", "off",
-        ]).unwrap();
+            "--owner-webid",
+            "https://alice.example/card#me",
+            "--reset-root-acl",
+            "off",
+        ])
+        .unwrap();
         assert!(!c.reset_root_acl);
     }
 
     #[test]
     fn blob_store_selects_a_backend_and_refuses_an_unknown_one() {
         let mut cfg = Config::parse_from(["quadpod", "--owner-webid", "https://a.example/#me"]);
-        assert_eq!(cfg.blob_store, "memory", "the default matches the in-memory triple store");
+        assert_eq!(
+            cfg.blob_store, "memory",
+            "the default matches the in-memory triple store"
+        );
         assert!(cfg.blobs().is_ok());
 
         let dir = std::env::temp_dir().join(format!("quadpod-cfg-{}", uuid::Uuid::new_v4()));
@@ -848,7 +915,10 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
 
         cfg.blob_store = "s3:bucket".into();
-        assert!(cfg.blobs().is_err(), "an unimplemented backend must refuse to start");
+        assert!(
+            cfg.blobs().is_err(),
+            "an unimplemented backend must refuse to start"
+        );
         cfg.blob_store = "nonsense".into();
         assert!(cfg.blobs().is_err());
     }
@@ -866,19 +936,23 @@ mod tests {
     // rather than leaving it to be assumed.
     #[test]
     fn rdf_store_selects_a_backend_and_refuses_an_unknown_one() {
-        let mut cfg =
-            Config::parse_from(["quadpod", "--owner-webid", "https://a.example/#me"]);
-        assert_eq!(cfg.rdf_store, "memory", "the default is the in-memory store");
+        let mut cfg = Config::parse_from(["quadpod", "--owner-webid", "https://a.example/#me"]);
+        assert_eq!(
+            cfg.rdf_store, "memory",
+            "the default is the in-memory store"
+        );
         assert!(cfg.rdf_store().is_ok());
 
-        let dir = std::env::temp_dir()
-            .join(format!("quadpod-cfg-store-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("quadpod-cfg-store-{}", uuid::Uuid::new_v4()));
         cfg.rdf_store = format!("rocksdb:{}", dir.display());
         assert!(cfg.rdf_store().is_ok());
         std::fs::remove_dir_all(&dir).ok();
 
         cfg.rdf_store = "http://oxigraph:7878/".into();
-        assert!(cfg.rdf_store().is_err(), "an unimplemented backend must refuse to start");
+        assert!(
+            cfg.rdf_store().is_err(),
+            "an unimplemented backend must refuse to start"
+        );
         cfg.rdf_store = "nonsense".into();
         assert!(cfg.rdf_store().is_err());
     }
@@ -895,15 +969,25 @@ mod tests {
             "max_body_bytes = 42\n",
         ));
         let d = FileConfig::read(&p).expect("reads").as_defaults();
-        assert_eq!(d.get("owner_webid"), Some(&vec!["https://a.example/#me".to_string()]));
+        assert_eq!(
+            d.get("owner_webid"),
+            Some(&vec!["https://a.example/#me".to_string()])
+        );
         assert_eq!(
             d.get("trusted_issuers"),
-            Some(&vec!["https://one.example/".to_string(), "https://two.example/".to_string()]),
+            Some(&vec![
+                "https://one.example/".to_string(),
+                "https://two.example/".to_string()
+            ]),
             "a list becomes several values, not one joined string"
         );
         assert_eq!(d.get("reset_root_acl"), Some(&vec!["true".to_string()]));
         assert_eq!(d.get("max_body_bytes"), Some(&vec!["42".to_string()]));
-        assert_eq!(d.get("listen"), None, "an unset key must not become a default");
+        assert_eq!(
+            d.get("listen"),
+            None,
+            "an unset key must not become a default"
+        );
         std::fs::remove_file(&p).ok();
     }
 
@@ -1004,7 +1088,12 @@ mod tests {
         assert_eq!(a.rdf_store, "rocksdb:/srv/from-file");
         assert_eq!(a.config.as_deref(), Some(p.as_path()));
         let a = owner_reset(&[
-            "owner", "reset", "--config", p.to_str().unwrap(), "--rdf-store", "rocksdb:/srv/flag",
+            "owner",
+            "reset",
+            "--config",
+            p.to_str().unwrap(),
+            "--rdf-store",
+            "rocksdb:/srv/flag",
         ]);
         assert_eq!(a.rdf_store, "rocksdb:/srv/flag", "a flag beats the file");
         std::fs::remove_file(&p).ok();
@@ -1062,8 +1151,13 @@ mod tests {
             "owner_webid = \"https://file.example/#me\"\n",
             "listen = \"127.0.0.1:9999\"\n",
         ));
-        let c = load(&["--config", p.to_str().unwrap(), "--listen", "127.0.0.1:1234"])
-            .expect("loads");
+        let c = load(&[
+            "--config",
+            p.to_str().unwrap(),
+            "--listen",
+            "127.0.0.1:1234",
+        ])
+        .expect("loads");
         assert_eq!(c.listen.to_string(), "127.0.0.1:1234");
         std::fs::remove_file(&p).ok();
     }
@@ -1086,7 +1180,10 @@ mod tests {
         let c = load(&["--config", p.to_str().unwrap()]).expect("loads");
         assert_eq!(
             c.trusted_issuers,
-            vec!["https://one.example/".to_string(), "https://two.example/".to_string()]
+            vec![
+                "https://one.example/".to_string(),
+                "https://two.example/".to_string()
+            ]
         );
         std::fs::remove_file(&p).ok();
     }
@@ -1118,8 +1215,13 @@ mod tests {
     #[test]
     fn a_bad_flag_value_is_left_alone() {
         let p = write_temp_toml("owner_webid = \"https://file.example/#me\"\n");
-        let err = load(&["--config", p.to_str().unwrap(), "--listen", "not-a-socket-address"])
-            .expect_err("must fail");
+        let err = load(&[
+            "--config",
+            p.to_str().unwrap(),
+            "--listen",
+            "not-a-socket-address",
+        ])
+        .expect_err("must fail");
         assert!(
             !err.to_string().contains(p.to_str().unwrap()),
             "the file did not set `listen`, so it must not be blamed"
@@ -1151,8 +1253,8 @@ mod tests {
             "owner_webid = \"https://file.example/#me\"\n",
             "listen = \"127.0.0.1:9999\"\n",
         ));
-        let err = load(&["--config", p.to_str().unwrap(), "--listen", "nope"])
-            .expect_err("must fail");
+        let err =
+            load(&["--config", p.to_str().unwrap(), "--listen", "nope"]).expect_err("must fail");
         assert!(
             !err.to_string().contains(p.to_str().unwrap()),
             "the file supplied a different, valid value: {err}"
@@ -1170,9 +1272,12 @@ mod tests {
     fn a_named_key_path_turns_the_op_on_and_generates_the_file() {
         let p = std::env::temp_dir().join(format!("quadpod-opk-{}.json", uuid::Uuid::new_v4()));
         let c = parse(&[
-            "--owner-webid", "https://alice.example/card#me",
-            "--op-signing-keys", p.to_str().unwrap(),
-        ]).unwrap();
+            "--owner-webid",
+            "https://alice.example/card#me",
+            "--op-signing-keys",
+            p.to_str().unwrap(),
+        ])
+        .unwrap();
         assert!(c.op_keys().unwrap().is_some());
         assert!(p.exists(), "the missing file was generated");
         std::fs::remove_file(&p).ok();
@@ -1185,10 +1290,14 @@ mod tests {
     fn the_op_refuses_a_base_uri_with_a_path() {
         let p = std::env::temp_dir().join(format!("quadpod-opk-{}.json", uuid::Uuid::new_v4()));
         let c = parse(&[
-            "--base-uri", "https://host.example/alice/",
-            "--owner-webid", "https://alice.example/card#me",
-            "--op-signing-keys", p.to_str().unwrap(),
-        ]).unwrap();
+            "--base-uri",
+            "https://host.example/alice/",
+            "--owner-webid",
+            "https://alice.example/card#me",
+            "--op-signing-keys",
+            p.to_str().unwrap(),
+        ])
+        .unwrap();
         // `.err().expect(…)` rather than `unwrap_err()`: the latter would
         // need `Option<KeySet>: Debug`, i.e. a Debug rendering of private
         // key material, see the same note in `op::keys`'s own tests.

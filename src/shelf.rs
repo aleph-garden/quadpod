@@ -42,7 +42,10 @@ impl ShelfKey {
         h.update(resource.graph_iri().as_bytes());
         h.update([0x00]);
         h.update(graph_name.as_str().as_bytes());
-        Self(format!("urn:quadpod:subgraph:{}", hex::encode(h.finalize())))
+        Self(format!(
+            "urn:quadpod:subgraph:{}",
+            hex::encode(h.finalize())
+        ))
     }
 
     /// The store graph IRI. Interpolated into SPARQL, so it must be the only
@@ -65,7 +68,11 @@ mod tests {
     use oxigraph::model::NamedNode;
 
     fn res(path: &str) -> ResourceUrl {
-        match StorageSpace::new("https://pod.toph.so/").unwrap().resolve(path).unwrap() {
+        match StorageSpace::new("https://pod.toph.so/")
+            .unwrap()
+            .resolve(path)
+            .unwrap()
+        {
             Target::Resource(r) => r,
             other => panic!("{path} is not a resource: {other:?}"),
         }
@@ -89,16 +96,32 @@ mod tests {
 
         // Two names in one resource.
         assert_ne!(
-            ShelfKey::of(&res("/one"), NamedNode::new("urn:example:g1").unwrap().as_ref()).graph_iri(),
-            ShelfKey::of(&res("/one"), NamedNode::new("urn:example:g2").unwrap().as_ref()).graph_iri(),
+            ShelfKey::of(
+                &res("/one"),
+                NamedNode::new("urn:example:g1").unwrap().as_ref()
+            )
+            .graph_iri(),
+            ShelfKey::of(
+                &res("/one"),
+                NamedNode::new("urn:example:g2").unwrap().as_ref()
+            )
+            .graph_iri(),
         );
 
         // Deterministic, and shaped as the spec says.
         let k = ShelfKey::of(&res("/one"), g.as_ref());
-        assert_eq!(k.graph_iri(), ShelfKey::of(&res("/one"), g.as_ref()).graph_iri());
-        let hex = k.graph_iri().strip_prefix("urn:quadpod:subgraph:").expect("prefix");
+        assert_eq!(
+            k.graph_iri(),
+            ShelfKey::of(&res("/one"), g.as_ref()).graph_iri()
+        );
+        let hex = k
+            .graph_iri()
+            .strip_prefix("urn:quadpod:subgraph:")
+            .expect("prefix");
         assert_eq!(hex.len(), 64, "full sha256, lowercase hex");
-        assert!(hex.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        assert!(hex
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
     }
 
     // The collision no separator at all admits: with nothing between the two

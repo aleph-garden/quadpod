@@ -89,7 +89,9 @@ pub struct Bus {
 
 impl Bus {
     pub fn new() -> Self {
-        Self { channels: RwLock::new(HashMap::new()) }
+        Self {
+            channels: RwLock::new(HashMap::new()),
+        }
     }
 
     /// Which of `topics` have a live channel, the one gate every `state`
@@ -108,7 +110,10 @@ impl Bus {
         // to accumulate: the key space is client-chosen.
         let mut dead = Vec::new();
         {
-            let channels = self.channels.read().expect("the bus lock is never held across a panic");
+            let channels = self
+                .channels
+                .read()
+                .expect("the bus lock is never held across a panic");
             for topic in topics {
                 match channels.get(topic) {
                     Some(tx) if tx.receiver_count() == 0 => dead.push(topic.clone()),
@@ -118,13 +123,19 @@ impl Bus {
             }
         }
         if !dead.is_empty() {
-            let mut channels = self.channels.write().expect("the bus lock is never held across a panic");
+            let mut channels = self
+                .channels
+                .write()
+                .expect("the bus lock is never held across a panic");
             for topic in &dead {
                 // Re-counted under this lock: `subscribe` revives an existing
                 // sender in place, so a topic that had no reader a moment ago
                 // may have one now, and evicting it would cut that reader off
                 // from every later publish.
-                if channels.get(topic).is_some_and(|tx| tx.receiver_count() == 0) {
+                if channels
+                    .get(topic)
+                    .is_some_and(|tx| tx.receiver_count() == 0)
+                {
                     channels.remove(topic);
                 }
             }
@@ -136,7 +147,10 @@ impl Bus {
     ///
     /// A send with no receivers is the normal case, not an error.
     pub fn publish(&self, event: Event) {
-        let channels = self.channels.read().expect("the bus lock is never held across a panic");
+        let channels = self
+            .channels
+            .read()
+            .expect("the bus lock is never held across a panic");
         if let Some(tx) = channels.get(&event.topic) {
             // `send` fails only when there is no receiver left, which is the
             // normal case rather than an error.
@@ -149,11 +163,18 @@ impl Bus {
     /// Takes `&Arc<Self>` because the returned [`Receiver`] unregisters itself
     /// when the last one drops.
     pub fn subscribe(self: &Arc<Self>, topic: Topic) -> Receiver {
-        let mut channels = self.channels.write().expect("the bus lock is never held across a panic");
+        let mut channels = self
+            .channels
+            .write()
+            .expect("the bus lock is never held across a panic");
         let tx = channels
             .entry(topic.clone())
             .or_insert_with(|| broadcast::channel(CAPACITY).0);
-        Receiver { rx: Some(tx.subscribe()), bus: Arc::clone(self), topic }
+        Receiver {
+            rx: Some(tx.subscribe()),
+            bus: Arc::clone(self),
+            topic,
+        }
     }
 }
 
@@ -182,7 +203,11 @@ pub struct Receiver {
 
 impl Receiver {
     pub async fn recv(&mut self) -> Result<Event, broadcast::error::RecvError> {
-        self.rx.as_mut().expect("only Drop takes the inner receiver").recv().await
+        self.rx
+            .as_mut()
+            .expect("only Drop takes the inner receiver")
+            .recv()
+            .await
     }
 }
 
@@ -194,8 +219,15 @@ impl Drop for Receiver {
         // concurrently would both see two, both decline, and leave a channel
         // behind that no later `Drop` can reclaim.
         drop(self.rx.take());
-        let mut channels = self.bus.channels.write().expect("the bus lock is never held across a panic");
-        if channels.get(&self.topic).is_some_and(|tx| tx.receiver_count() == 0) {
+        let mut channels = self
+            .bus
+            .channels
+            .write()
+            .expect("the bus lock is never held across a panic");
+        if channels
+            .get(&self.topic)
+            .is_some_and(|tx| tx.receiver_count() == 0)
+        {
             channels.remove(&self.topic);
         }
     }
@@ -254,7 +286,13 @@ async fn publish_own(st: &AppState, target: &Target, activity: Activity) {
         _ => state_of(st, target).await,
     };
     let object = topic.as_str().to_owned();
-    st.events.publish(Event { topic, activity, object, target: None, state });
+    st.events.publish(Event {
+        topic,
+        activity,
+        object,
+        target: None,
+        state,
+    });
 }
 
 /// A `Create` for every container this write brought into existence, and an
@@ -399,7 +437,13 @@ async fn state_of(st: &AppState, target: &Target) -> Option<String> {
         match crate::resource::kind_of(store, r).await {
             Ok(Some(crate::resource::Kind::Binary(_))) => {
                 let key = crate::blob::BlobKey::of(r)?;
-                return st.blobs.get(&key).await.ok().flatten().map(|b| crate::http::blob_etag(&b));
+                return st
+                    .blobs
+                    .get(&key)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|b| crate::http::blob_etag(&b));
             }
             // A read that failed reports no state at all. Falling through
             // would reach `get_dataset`, which answers `Some(<empty dataset>)`
@@ -407,12 +451,18 @@ async fn state_of(st: &AppState, target: &Target) -> Option<String> {
             Err(_) => return None,
             Ok(_) => {}
         }
-        let stored = crate::resource::get_dataset(store, r).await.ok().flatten()?;
+        let stored = crate::resource::get_dataset(store, r)
+            .await
+            .ok()
+            .flatten()?;
         return Some(etag_of(&stored));
     }
     // A container or an auxiliary is always ground and always default-graph,
     // so it reaches the same `etag` through the same lift the read path uses.
-    let triples = crate::resource::get_rdf(store, target).await.ok().flatten()?;
+    let triples = crate::resource::get_rdf(store, target)
+        .await
+        .ok()
+        .flatten()?;
     Some(etag_of(&crate::http::ground_dataset(triples)))
 }
 
@@ -446,7 +496,10 @@ mod tests {
     use oxigraph::model::Triple;
 
     fn target(path: &str) -> Target {
-        StorageSpace::new("https://pod.toph.so/").unwrap().resolve(path).unwrap()
+        StorageSpace::new("https://pod.toph.so/")
+            .unwrap()
+            .resolve(path)
+            .unwrap()
     }
 
     #[test]
@@ -478,8 +531,11 @@ mod tests {
         let bus = Arc::new(Bus::new());
         let topic = Topic::from(&target("/notes"));
         drop(bus.subscribe(topic.clone()));
-        assert_eq!(bus.channels.read().unwrap().len(), 0,
-            "the last receiver's Drop must remove the entry, without help from live()");
+        assert_eq!(
+            bus.channels.read().unwrap().len(),
+            0,
+            "the last receiver's Drop must remove the entry, without help from live()"
+        );
     }
 
     /// Two readers of one topic dropping at once. Each `Drop` decides from
@@ -501,12 +557,19 @@ mod tests {
             a.join().unwrap();
             b.join().unwrap();
         }
-        let dead: Vec<String> = bus.channels.read().unwrap().iter()
+        let dead: Vec<String> = bus
+            .channels
+            .read()
+            .unwrap()
+            .iter()
             .filter(|(_, tx)| tx.receiver_count() == 0)
             .map(|(t, _)| t.as_str().to_owned())
             .collect();
-        assert!(dead.is_empty(),
-            "{} channels outlived every reader of theirs: {dead:?}", dead.len());
+        assert!(
+            dead.is_empty(),
+            "{} channels outlived every reader of theirs: {dead:?}",
+            dead.len()
+        );
     }
 
     /// And only the *last* one: an unconditional eviction would cut off every
@@ -517,8 +580,11 @@ mod tests {
         let topic = Topic::from(&target("/notes"));
         let keep = bus.subscribe(topic.clone());
         drop(bus.subscribe(topic.clone()));
-        assert_eq!(bus.channels.read().unwrap().len(), 1,
-            "a second reader is still there, so the channel must survive");
+        assert_eq!(
+            bus.channels.read().unwrap().len(),
+            1,
+            "a second reader is still there, so the channel must survive"
+        );
         assert_eq!(bus.live(&[topic]), vec![Topic::from(&target("/notes"))]);
         drop(keep);
     }
@@ -535,9 +601,15 @@ mod tests {
         drop(rx);
         bus.channels.write().unwrap().insert(topic.clone(), tx);
 
-        assert!(bus.live(&[topic]).is_empty(), "a channel nobody reads is not live");
-        assert_eq!(bus.channels.read().unwrap().len(), 0,
-            "live must reclaim the entry, not merely report it as not live");
+        assert!(
+            bus.live(&[topic]).is_empty(),
+            "a channel nobody reads is not live"
+        );
+        assert_eq!(
+            bus.channels.read().unwrap().len(),
+            0,
+            "live must reclaim the entry, not merely report it as not live"
+        );
     }
 
     /// §7: the gate's common path takes a read lock. Every write in the pod
@@ -653,8 +725,11 @@ mod tests {
             live_thread.join().unwrap();
             let mut rx = subscribe_thread.join().unwrap();
 
-            assert_eq!(bus.channels.read().unwrap().len(), 1,
-                "a subscriber that registered during live's write phase must not be evicted");
+            assert_eq!(
+                bus.channels.read().unwrap().len(),
+                1,
+                "a subscriber that registered during live's write phase must not be evicted"
+            );
 
             bus.publish(Event {
                 topic: topic.clone(),
@@ -699,11 +774,17 @@ mod tests {
         let bus = Arc::new(Bus::new());
         let topic = Topic::from(&target("/notes"));
         bus.publish(Event {
-            topic: topic.clone(), activity: Activity::Delete,
-            object: "x".to_owned(), target: None, state: None,
+            topic: topic.clone(),
+            activity: Activity::Delete,
+            object: "x".to_owned(),
+            target: None,
+            state: None,
         });
-        assert_eq!(bus.channels.read().unwrap().len(), 0,
-            "publish must not register a topic nobody asked for");
+        assert_eq!(
+            bus.channels.read().unwrap().len(),
+            0,
+            "publish must not register a topic nobody asked for"
+        );
         assert!(bus.live(&[topic]).is_empty());
     }
 
@@ -712,14 +793,19 @@ mod tests {
     /// `app()` assembles one, minus the router: `state_of` is called
     /// directly, not through a request.
     fn assemble_state(
-        store: OxigraphStore, blobs: ObjectStoreBlobs, space: StorageSpace,
+        store: OxigraphStore,
+        blobs: ObjectStoreBlobs,
+        space: StorageSpace,
     ) -> AppState {
         AppState {
             store: Arc::new(store),
             events: Arc::new(Bus::new()),
             blobs: Arc::new(blobs),
             space,
-            resolver: Arc::new(StaticJwksResolver::new("https://idp.example/", Jwks { keys: vec![] })),
+            resolver: Arc::new(StaticJwksResolver::new(
+                "https://idp.example/",
+                Jwks { keys: vec![] },
+            )),
             webid_verifier: Arc::new(StaticWebIdIssuers::new()),
             auth_config: Arc::new(AuthConfig::default()),
             replay: Arc::new(crate::auth::InMemoryJtiReplayStore::new()),
@@ -738,7 +824,9 @@ mod tests {
     async fn state_fixture(path: &str, turtle: &[u8]) -> (AppState, Target) {
         let store = OxigraphStore::in_memory().unwrap();
         let space = StorageSpace::new("https://pod.toph.so/").unwrap();
-        container::provision_root(&store, &space.root()).await.unwrap();
+        container::provision_root(&store, &space.root())
+            .await
+            .unwrap();
 
         let target = space.resolve(path).unwrap();
         let Target::Resource(r) = &target else {
@@ -748,7 +836,11 @@ mod tests {
         let triples: Vec<Triple> = ttl
             .parse(turtle, r.graph_iri(), RdfVersion::Rdf11)
             .unwrap()
-            .quads().iter().cloned().map(Triple::from).collect();
+            .quads()
+            .iter()
+            .cloned()
+            .map(Triple::from)
+            .collect();
         resource::put_rdf(&store, r, &triples).await.unwrap();
 
         let st = assemble_state(store, ObjectStoreBlobs::in_memory(), space);
@@ -760,14 +852,18 @@ mod tests {
         let store = OxigraphStore::in_memory().unwrap();
         let blobs = ObjectStoreBlobs::in_memory();
         let space = StorageSpace::new("https://pod.toph.so/").unwrap();
-        container::provision_root(&store, &space.root()).await.unwrap();
+        container::provision_root(&store, &space.root())
+            .await
+            .unwrap();
 
         let target = space.resolve(path).unwrap();
         let Target::Resource(r) = &target else {
             unreachable!("binary_fixture is only called with a resource path")
         };
         let mt = MediaType::parse("image/png").unwrap();
-        resource::put_blob(&store, &blobs, r, Bytes::from_static(bytes), &mt).await.unwrap();
+        resource::put_blob(&store, &blobs, r, Bytes::from_static(bytes), &mt)
+            .await
+            .unwrap();
 
         let st = assemble_state(store, blobs, space);
         (st, target)
@@ -778,13 +874,26 @@ mod tests {
     #[tokio::test]
     async fn state_is_the_n_quads_etag_at_the_held_version() {
         let (st, target) = state_fixture("/notes", b"<#it> <http://schema.org/name> \"x\" .").await;
-        let stored = crate::resource::get_dataset(st.store.as_ref(), match &target {
-            Target::Resource(r) => r, _ => unreachable!(),
-        }).await.unwrap().unwrap();
+        let stored = crate::resource::get_dataset(
+            st.store.as_ref(),
+            match &target {
+                Target::Resource(r) => r,
+                _ => unreachable!(),
+            },
+        )
+        .await
+        .unwrap()
+        .unwrap();
         let held = stored.deskolemize().rdf_version();
-        let expected = stored.etag(crate::rdf::Format::from_content_type("application/n-quads").unwrap(), held);
+        let expected = stored.etag(
+            crate::rdf::Format::from_content_type("application/n-quads").unwrap(),
+            held,
+        );
 
-        assert_eq!(state_of(&st, &target).await.as_deref(), Some(expected.as_str()));
+        assert_eq!(
+            state_of(&st, &target).await.as_deref(),
+            Some(expected.as_str())
+        );
     }
 
     /// A binary resource has one representation and one validator.
@@ -804,18 +913,33 @@ mod tests {
     #[tokio::test]
     async fn state_of_a_binary_whose_kind_cannot_be_read_is_none() {
         let (st, target) = binary_fixture("/photo.png", b"\x89PNG\r\n\x1a\n").await;
-        let Target::Resource(r) = &target else { unreachable!() };
+        let Target::Resource(r) = &target else {
+            unreachable!()
+        };
         // §3.1's invariant broken (a binary with no stored media type), which
         // is the state `kind_of` fails closed on.
         let sys = crate::resource::sys_graph_iri(r);
-        st.store.update(&format!(
-            "DELETE WHERE {{ GRAPH <{sys}> {{ <{}> <{}> ?m }} }}",
-            r.graph_iri(), crate::shelf::SYS_MEDIA_TYPE,
-        )).await.unwrap();
-        assert!(crate::resource::kind_of(st.store.as_ref(), r).await.is_err(),
-            "the fixture's premise: the kind is unreadable");
-        assert!(crate::resource::get_dataset(st.store.as_ref(), r).await.unwrap().is_some(),
-            "the fixture's premise: the fall-through would find something to hash");
+        st.store
+            .update(&format!(
+                "DELETE WHERE {{ GRAPH <{sys}> {{ <{}> <{}> ?m }} }}",
+                r.graph_iri(),
+                crate::shelf::SYS_MEDIA_TYPE,
+            ))
+            .await
+            .unwrap();
+        assert!(
+            crate::resource::kind_of(st.store.as_ref(), r)
+                .await
+                .is_err(),
+            "the fixture's premise: the kind is unreadable"
+        );
+        assert!(
+            crate::resource::get_dataset(st.store.as_ref(), r)
+                .await
+                .unwrap()
+                .is_some(),
+            "the fixture's premise: the fall-through would find something to hash"
+        );
 
         assert_eq!(state_of(&st, &target).await, None);
     }
@@ -841,20 +965,39 @@ mod tests {
     async fn state_of_a_1_2_basic_state_is_not_its_1_1_projections_etag() {
         let store = OxigraphStore::in_memory().unwrap();
         let space = StorageSpace::new("https://pod.toph.so/").unwrap();
-        container::provision_root(&store, &space.root()).await.unwrap();
+        container::provision_root(&store, &space.root())
+            .await
+            .unwrap();
 
         let target = space.resolve("/notes").unwrap();
-        let Target::Resource(r) = &target else { unreachable!() };
+        let Target::Resource(r) = &target else {
+            unreachable!()
+        };
         let ttl = crate::rdf::Format::from_content_type("text/turtle").unwrap();
         let triples: Vec<Triple> = ttl
-            .parse(b"<#it> <http://e/p> \"hi\"@en--ltr .", r.graph_iri(), RdfVersion::Rdf12Basic)
+            .parse(
+                b"<#it> <http://e/p> \"hi\"@en--ltr .",
+                r.graph_iri(),
+                RdfVersion::Rdf12Basic,
+            )
             .unwrap()
-            .quads().iter().cloned().map(Triple::from).collect();
+            .quads()
+            .iter()
+            .cloned()
+            .map(Triple::from)
+            .collect();
         resource::put_rdf(&store, r, &triples).await.unwrap();
 
-        let stored = crate::resource::get_dataset(&store, r).await.unwrap().unwrap();
+        let stored = crate::resource::get_dataset(&store, r)
+            .await
+            .unwrap()
+            .unwrap();
         let held = stored.deskolemize().rdf_version();
-        assert_eq!(held, RdfVersion::Rdf12Basic, "fixture must actually hold a 1.2-basic term");
+        assert_eq!(
+            held,
+            RdfVersion::Rdf12Basic,
+            "fixture must actually hold a 1.2-basic term"
+        );
         let one_one_etag = stored.etag(nquads(), RdfVersion::Rdf11);
 
         let st = assemble_state(store, ObjectStoreBlobs::in_memory(), space);

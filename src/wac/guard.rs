@@ -149,7 +149,14 @@ impl<'a> Guard<'a> {
             .await
             .map_err(Denial::Store)?;
 
-        Ok(Self { store, agent, target, chain, present, acls })
+        Ok(Self {
+            store,
+            agent,
+            target,
+            chain,
+            present,
+            acls,
+        })
     }
 
     /// Decide `required` against the nearest ACL at or above `chain[start]`.
@@ -163,7 +170,9 @@ impl<'a> Guard<'a> {
             .iter()
             .enumerate()
             .find_map(|(offset, element)| {
-                self.acls.get(element.graph_iri()).map(|t| (element, t, offset > 0))
+                self.acls
+                    .get(element.graph_iri())
+                    .map(|t| (element, t, offset > 0))
             });
         let Some((element, triples, inherited)) = found else {
             return Err(deny(&self.agent)); // WAC has no implicit grant
@@ -265,7 +274,9 @@ impl<'a> Guard<'a> {
             Target::Container(c) => c.as_resource(),
             Target::Aux(_) => return false,
         };
-        subject.slash_counterpart().is_some_and(|c| self.present.contains(c.graph_iri()))
+        subject
+            .slash_counterpart()
+            .is_some_and(|c| self.present.contains(c.graph_iri()))
     }
 
     /// Authorize and perform the container materialization this write implies,
@@ -331,7 +342,9 @@ impl<'a> Guard<'a> {
         let created: Vec<ResourceUrl> = creations.into_iter().cloned().collect();
         let mut linked: Vec<(ContainerUrl, String)> = Vec::new();
         for (ancestor, child_iri) in plan {
-            container::ensure_container(self.store, &ancestor).await.map_err(Denial::Store)?;
+            container::ensure_container(self.store, &ancestor)
+                .await
+                .map_err(Denial::Store)?;
             if let Some(child_iri) = child_iri {
                 container::add_containment(self.store, &ancestor, &child_iri)
                     .await
@@ -380,9 +393,15 @@ mod tests {
     const ALICE: &str = "https://alice.example/card#me";
     const BOB: &str = "https://bob.example/card#me";
 
-    fn sp() -> StorageSpace { StorageSpace::new("https://pod.toph.so/").unwrap() }
-    fn alice() -> Agent { Agent::WebId(ALICE.to_string()) }
-    fn bob() -> Agent { Agent::WebId(BOB.to_string()) }
+    fn sp() -> StorageSpace {
+        StorageSpace::new("https://pod.toph.so/").unwrap()
+    }
+    fn alice() -> Agent {
+        Agent::WebId(ALICE.to_string())
+    }
+    fn bob() -> Agent {
+        Agent::WebId(BOB.to_string())
+    }
 
     fn resource(path: &str) -> ResourceUrl {
         match sp().resolve(path).unwrap() {
@@ -400,7 +419,9 @@ mod tests {
     }
 
     async fn seed_container(store: &OxigraphStore, path: &str) {
-        crate::container::ensure_container(store, &container(path)).await.unwrap();
+        crate::container::ensure_container(store, &container(path))
+            .await
+            .unwrap();
     }
 
     /// Mark the subject present, then write its ACL. The presence marker goes
@@ -409,11 +430,23 @@ mod tests {
     /// already holds.
     async fn seed_acl(store: &OxigraphStore, subject_path: &str, turtle: &str) {
         let subject = resource(subject_path);
-        crate::resource::insert_marked(store, &subject, &[]).await.unwrap();
+        crate::resource::insert_marked(store, &subject, &[])
+            .await
+            .unwrap();
         let aux = subject.aux(AuxKind::Acl);
-        let t: Vec<Triple> = Format::from_content_type("text/turtle").unwrap()
-            .parse(turtle.as_bytes(), aux.graph_iri(), crate::rdf::RdfVersion::Rdf11).unwrap()
-            .quads().iter().cloned().map(Triple::from).collect();
+        let t: Vec<Triple> = Format::from_content_type("text/turtle")
+            .unwrap()
+            .parse(
+                turtle.as_bytes(),
+                aux.graph_iri(),
+                crate::rdf::RdfVersion::Rdf11,
+            )
+            .unwrap()
+            .quads()
+            .iter()
+            .cloned()
+            .map(Triple::from)
+            .collect();
         crate::aux::put(store, &aux, &t).await.unwrap();
     }
 
@@ -440,32 +473,49 @@ mod tests {
 
     /// Probe a guard for `path` as `agent`, panicking on a store failure.
     async fn guard_for<'a>(store: &'a OxigraphStore, agent: Agent, path: &str) -> Guard<'a> {
-        Guard::probe(store, agent, sp().resolve(path).unwrap()).await.expect("probe")
+        Guard::probe(store, agent, sp().resolve(path).unwrap())
+            .await
+            .expect("probe")
     }
 
     #[tokio::test]
     async fn a_probed_guard_grants_and_denies_by_mode() {
         let store = OxigraphStore::in_memory().unwrap();
-        seed_acl(&store, "/foo", &format!(
-            "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/foo> ; \
+        seed_acl(
+            &store,
+            "/foo",
+            &format!(
+                "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/foo> ; \
              <{ACL_MODE}> <{ACL_READ}> ."
-        )).await;
+            ),
+        )
+        .await;
         let g = guard_for(&store, alice(), "/foo").await;
         assert!(g.authorize(Mode::Read).is_ok());
-        assert!(matches!(refusal(g.authorize(Mode::Write)), Some(Denial::Forbidden)));
+        assert!(matches!(
+            refusal(g.authorize(Mode::Write)),
+            Some(Denial::Forbidden)
+        ));
     }
 
     #[tokio::test]
     async fn a_guard_denies_an_anonymous_caller_with_a_challenge() {
         let store = OxigraphStore::in_memory().unwrap();
-        seed_acl(&store, "/foo", &format!(
-            "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/foo> ; \
+        seed_acl(
+            &store,
+            "/foo",
+            &format!(
+                "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/foo> ; \
              <{ACL_MODE}> <{ACL_READ}> ."
-        )).await;
+            ),
+        )
+        .await;
         let g = guard_for(&store, Agent::Public, "/foo").await;
         let d = g.authorize(Mode::Read).expect_err("denied");
-        assert!(matches!(d, Denial::Unauthenticated),
-            "an anonymous caller is told credentials would help, not refused outright: {d:?}");
+        assert!(
+            matches!(d, Denial::Unauthenticated),
+            "an anonymous caller is told credentials would help, not refused outright: {d:?}"
+        );
         // `deny` is the same refusal, for the caller that has to make it itself.
         assert!(matches!(g.deny(), Denial::Unauthenticated));
     }
@@ -473,10 +523,15 @@ mod tests {
     #[tokio::test]
     async fn a_guard_inherits_from_the_nearest_ancestor_acl() {
         let store = OxigraphStore::in_memory().unwrap();
-        seed_acl(&store, "/box/", &format!(
-            "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/box/> ; \
+        seed_acl(
+            &store,
+            "/box/",
+            &format!(
+                "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/box/> ; \
              <{ACL_MODE}> <{ACL_READ}> ."
-        )).await;
+            ),
+        )
+        .await;
         let g = guard_for(&store, alice(), "/box/item").await;
         assert!(g.authorize(Mode::Read).is_ok());
     }
@@ -487,13 +542,21 @@ mod tests {
     #[tokio::test]
     async fn a_guard_lets_an_own_empty_acl_win() {
         let store = OxigraphStore::in_memory().unwrap();
-        seed_acl(&store, "/", &format!(
-            "<#root> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/> ; \
+        seed_acl(
+            &store,
+            "/",
+            &format!(
+                "<#root> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/> ; \
              <{ACL_MODE}> <{ACL_READ}> ."
-        )).await;
+            ),
+        )
+        .await;
         seed_acl(&store, "/foo", "").await;
         let g = guard_for(&store, alice(), "/foo").await;
-        assert!(matches!(refusal(g.authorize(Mode::Read)), Some(Denial::Forbidden)));
+        assert!(matches!(
+            refusal(g.authorize(Mode::Read)),
+            Some(Denial::Forbidden)
+        ));
     }
 
     // An auxiliary is decided against its subject and requires Control, whatever
@@ -501,22 +564,35 @@ mod tests {
     #[tokio::test]
     async fn a_guard_requires_control_for_an_acl_target() {
         let store = OxigraphStore::in_memory().unwrap();
-        seed_acl(&store, "/foo", &format!(
-            "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/foo> ; \
+        seed_acl(
+            &store,
+            "/foo",
+            &format!(
+                "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/foo> ; \
              <{ACL_MODE}> <{ACL_READ}> ."
-        )).await;
+            ),
+        )
+        .await;
         let g = guard_for(&store, alice(), "/.aux/foo.acl").await;
-        assert!(matches!(refusal(g.authorize(Mode::Read)), Some(Denial::Forbidden)));
+        assert!(matches!(
+            refusal(g.authorize(Mode::Read)),
+            Some(Denial::Forbidden)
+        ));
     }
 
     // A target that is itself present is taken, regardless of its counterpart.
     #[tokio::test]
     async fn is_taken_is_true_for_a_present_target() {
         let store = OxigraphStore::in_memory().unwrap();
-        seed_acl(&store, "/foo", &format!(
-            "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/foo> ; \
+        seed_acl(
+            &store,
+            "/foo",
+            &format!(
+                "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/foo> ; \
              <{ACL_MODE}> <{ACL_READ}> ."
-        )).await;
+            ),
+        )
+        .await;
         assert!(guard_for(&store, alice(), "/foo").await.is_taken());
         assert!(!guard_for(&store, alice(), "/nothing").await.is_taken());
     }
@@ -543,7 +619,9 @@ mod tests {
     #[tokio::test]
     async fn is_taken_checks_the_containers_own_resource_counterpart() {
         let store = OxigraphStore::in_memory().unwrap();
-        crate::resource::put_rdf(&store, &resource("/box"), &[]).await.unwrap();
+        crate::resource::put_rdf(&store, &resource("/box"), &[])
+            .await
+            .unwrap();
         assert!(guard_for(&store, alice(), "/box/").await.is_taken());
     }
 
@@ -554,8 +632,12 @@ mod tests {
     #[tokio::test]
     async fn is_taken_ignores_the_counterpart_for_an_aux_target() {
         let store = OxigraphStore::in_memory().unwrap();
-        crate::resource::put_rdf(&store, &resource("/box/doc"), &[]).await.unwrap();
-        assert!(!guard_for(&store, alice(), "/.aux/box/doc.acl").await.is_taken());
+        crate::resource::put_rdf(&store, &resource("/box/doc"), &[])
+            .await
+            .unwrap();
+        assert!(!guard_for(&store, alice(), "/.aux/box/doc.acl")
+            .await
+            .is_taken());
     }
 
     // No ACL anywhere = no grant. WAC has no implicit allow.
@@ -563,7 +645,10 @@ mod tests {
     async fn no_acl_anywhere_denies() {
         let store = OxigraphStore::in_memory().unwrap();
         let g = guard_for(&store, alice(), "/foo").await;
-        assert!(matches!(refusal(g.authorize(Mode::Read)), Some(Denial::Forbidden)));
+        assert!(matches!(
+            refusal(g.authorize(Mode::Read)),
+            Some(Denial::Forbidden)
+        ));
     }
 
     #[tokio::test]
@@ -575,25 +660,40 @@ mod tests {
         // A wrongly-indexed decide_from(0, ...) would see /box/ at offset 1
         // (inherited = true) and require acl:default, which is absent here, so
         // only the correct index finds a match.
-        seed_acl(&store, "/box/", &format!(
-            "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/box/> ; \
+        seed_acl(
+            &store,
+            "/box/",
+            &format!(
+                "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/box/> ; \
              <{ACL_MODE}> <{ACL_WRITE}> ."
-        )).await;
+            ),
+        )
+        .await;
         let g = guard_for(&store, alice(), "/box/item").await;
         assert!(g.authorize_parent(Mode::Write).unwrap().is_some());
 
         let root = guard_for(&store, alice(), "/").await;
-        assert!(root.authorize_parent(Mode::Write).unwrap().is_none(), "the root has no parent");
+        assert!(
+            root.authorize_parent(Mode::Write).unwrap().is_none(),
+            "the root has no parent"
+        );
     }
 
     #[tokio::test]
     async fn authorize_aux_is_none_when_the_auxiliary_does_not_exist() {
         let store = OxigraphStore::in_memory().unwrap();
-        seed_acl(&store, "/box/", &format!(
-            "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/box/> ; \
+        seed_acl(
+            &store,
+            "/box/",
+            &format!(
+                "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/box/> ; \
              <{ACL_MODE}> <{ACL_CONTROL}> ."
-        )).await;
-        crate::resource::put_rdf(&store, &resource("/box/doc"), &[]).await.unwrap();
+            ),
+        )
+        .await;
+        crate::resource::put_rdf(&store, &resource("/box/doc"), &[])
+            .await
+            .unwrap();
         let g = guard_for(&store, alice(), "/box/doc").await;
         assert!(g.authorize_aux(AuxKind::Acl).unwrap().is_none());
     }
@@ -607,12 +707,20 @@ mod tests {
     #[tokio::test]
     async fn authorize_aux_requires_control_over_the_subject() {
         let store = OxigraphStore::in_memory().unwrap();
-        seed_acl(&store, "/box/doc", &format!(
-            "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/box/doc> ; \
+        seed_acl(
+            &store,
+            "/box/doc",
+            &format!(
+                "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/box/doc> ; \
              <{ACL_MODE}> <{ACL_WRITE}> ."
-        )).await;
+            ),
+        )
+        .await;
         let g = guard_for(&store, alice(), "/box/doc").await;
-        assert!(matches!(refusal(g.authorize_aux(AuxKind::Acl)), Some(Denial::Forbidden)));
+        assert!(matches!(
+            refusal(g.authorize_aux(AuxKind::Acl)),
+            Some(Denial::Forbidden)
+        ));
     }
 
     // An existing target gains no containment triple (its parent already records
@@ -623,26 +731,48 @@ mod tests {
     async fn materializing_over_an_existing_target_needs_nothing_above_it() {
         let store = OxigraphStore::in_memory().unwrap();
         seed_container(&store, "/box/").await;
-        crate::resource::put_rdf(&store, &resource("/box/doc"), &[]).await.unwrap();
-        seed_acl(&store, "/box/doc", &format!(
-            "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/box/doc> ; \
+        crate::resource::put_rdf(&store, &resource("/box/doc"), &[])
+            .await
+            .unwrap();
+        seed_acl(
+            &store,
+            "/box/doc",
+            &format!(
+                "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/box/doc> ; \
              <{ACL_MODE}> <{ACL_WRITE}> ."
-        )).await;
+            ),
+        )
+        .await;
         let g = guard_for(&store, alice(), "/box/doc").await;
-        assert!(g.materialize().await.is_ok(), "an overwrite adds no containment");
+        assert!(
+            g.materialize().await.is_ok(),
+            "an overwrite adds no containment"
+        );
     }
 
     #[tokio::test]
     async fn a_guarded_deep_create_materializes_and_links_the_whole_chain() {
         let store = OxigraphStore::in_memory().unwrap();
-        seed_acl(&store, "/", &format!(
-            "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/> ; \
+        seed_acl(
+            &store,
+            "/",
+            &format!(
+                "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/> ; \
              <{ACL_DEFAULT}> <https://pod.toph.so/> ; <{ACL_MODE}> <{ACL_WRITE}> ."
-        )).await;
-        guard_for(&store, alice(), "/a/b/c").await.materialize().await.unwrap();
+            ),
+        )
+        .await;
+        guard_for(&store, alice(), "/a/b/c")
+            .await
+            .materialize()
+            .await
+            .unwrap();
 
         for path in ["/a/b/", "/a/", "/"] {
-            assert!(resource::exists(&store, &container(path)).await.unwrap(), "{path} must exist");
+            assert!(
+                resource::exists(&store, &container(path)).await.unwrap(),
+                "{path} must exist"
+            );
         }
         assert!(contains(&store, &container("/a/b/"), "https://pod.toph.so/a/b/c").await);
     }
@@ -650,28 +780,58 @@ mod tests {
     #[tokio::test]
     async fn a_guarded_walk_writes_nothing_when_a_level_denies() {
         let store = OxigraphStore::in_memory().unwrap();
-        seed_acl(&store, "/box/", &format!(
-            "<#bob> <{ACL_AGENT}> <{BOB}> ; <{ACL_DEFAULT}> <https://pod.toph.so/box/> ; \
+        seed_acl(
+            &store,
+            "/box/",
+            &format!(
+                "<#bob> <{ACL_AGENT}> <{BOB}> ; <{ACL_DEFAULT}> <https://pod.toph.so/box/> ; \
              <{ACL_MODE}> <{ACL_WRITE}> ."
-        )).await;
+            ),
+        )
+        .await;
         let g = guard_for(&store, bob(), "/box/sub/file").await;
-        assert!(g.materialize().await.is_err(), "creating /box/sub/ mutates /box/");
-        assert!(!resource::exists(&store, &container("/box/sub/")).await.unwrap(),
-            "nothing may be materialized when the walk denies");
+        assert!(
+            g.materialize().await.is_err(),
+            "creating /box/sub/ mutates /box/"
+        );
+        assert!(
+            !resource::exists(&store, &container("/box/sub/"))
+                .await
+                .unwrap(),
+            "nothing may be materialized when the walk denies"
+        );
     }
 
     #[tokio::test]
     async fn a_guarded_walk_stops_at_the_first_existing_ancestor() {
         let store = OxigraphStore::in_memory().unwrap();
         seed_container(&store, "/inbox/").await;
-        seed_acl(&store, "/inbox/", &format!(
-            "<#bob> <{ACL_AGENT}> <{BOB}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/inbox/> ; \
+        seed_acl(
+            &store,
+            "/inbox/",
+            &format!(
+                "<#bob> <{ACL_AGENT}> <{BOB}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/inbox/> ; \
              <{ACL_MODE}> <{ACL_APPEND}> ."
-        )).await;
-        guard_for(&store, bob(), "/inbox/note").await.materialize().await.unwrap();
-        assert!(contains(&store, &container("/inbox/"), "https://pod.toph.so/inbox/note").await);
-        assert!(!resource::exists(&store, &container("/")).await.unwrap(),
-            "the walk must never touch the root");
+            ),
+        )
+        .await;
+        guard_for(&store, bob(), "/inbox/note")
+            .await
+            .materialize()
+            .await
+            .unwrap();
+        assert!(
+            contains(
+                &store,
+                &container("/inbox/"),
+                "https://pod.toph.so/inbox/note"
+            )
+            .await
+        );
+        assert!(
+            !resource::exists(&store, &container("/")).await.unwrap(),
+            "the walk must never touch the root"
+        );
     }
 
     // Alice holds only `acl:default` at /box/, enough to Append one level
@@ -688,15 +848,24 @@ mod tests {
     #[tokio::test]
     async fn a_guarded_write_denied_on_an_ancestor_never_reaches_the_slash_pair_check() {
         let store = OxigraphStore::in_memory().unwrap();
-        seed_acl(&store, "/box/", &format!(
-            "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/box/> ; \
+        seed_acl(
+            &store,
+            "/box/",
+            &format!(
+                "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/box/> ; \
              <{ACL_MODE}> <{ACL_WRITE}> ."
-        )).await;
-        crate::resource::put_rdf(&store, &resource("/box/sub"), &[]).await.unwrap();
+            ),
+        )
+        .await;
+        crate::resource::put_rdf(&store, &resource("/box/sub"), &[])
+            .await
+            .unwrap();
         let g = guard_for(&store, alice(), "/box/sub/").await;
-        assert!(matches!(refusal(g.materialize().await), Some(Denial::Forbidden)),
+        assert!(
+            matches!(refusal(g.materialize().await), Some(Denial::Forbidden)),
             "denied on /box/ (accessTo required, only default granted) must win over \
-             the slash-pair refusal for /box/sub's counterpart, or the ordering leaks it");
+             the slash-pair refusal for /box/sub's counterpart, or the ordering leaks it"
+        );
     }
 
     // Alice holds only `acl:accessTo` at the root, a direct grant that does
@@ -714,14 +883,21 @@ mod tests {
     #[tokio::test]
     async fn a_guarded_aux_write_denied_on_an_ancestor_never_reaches_the_subject_check() {
         let store = OxigraphStore::in_memory().unwrap();
-        seed_acl(&store, "/", &format!(
-            "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/> ; \
+        seed_acl(
+            &store,
+            "/",
+            &format!(
+                "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <https://pod.toph.so/> ; \
              <{ACL_MODE}> <{ACL_WRITE}> ."
-        )).await;
+            ),
+        )
+        .await;
         let g = guard_for(&store, alice(), "/.aux/box/ghost.acl").await;
-        assert!(matches!(refusal(g.materialize().await), Some(Denial::Forbidden)),
+        assert!(
+            matches!(refusal(g.materialize().await), Some(Denial::Forbidden)),
             "denied while walking to /box/ (root's accessTo grant doesn't inherit) must \
-             win over the refusal for ghost's own non-existence, or the ordering leaks it");
+             win over the refusal for ghost's own non-existence, or the ordering leaks it"
+        );
     }
 
     /// A deep create reports every container it made and every link it added,
@@ -729,27 +905,46 @@ mod tests {
     #[tokio::test]
     async fn materialize_reports_the_containers_it_created_and_the_links_it_added() {
         let store = OxigraphStore::in_memory().unwrap();
-        seed_acl(&store, "/", &format!(
-            "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/> ; \
+        seed_acl(
+            &store,
+            "/",
+            &format!(
+                "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/> ; \
              <{ACL_ACCESS_TO}> <https://pod.toph.so/> ; \
              <{ACL_MODE}> <{ACL_READ}>, <{ACL_WRITE}>, <{ACL_APPEND}> ."
-        )).await;
-        let m = guard_for(&store, alice(), "/a/b/c.ttl").await.materialize().await.unwrap();
+            ),
+        )
+        .await;
+        let m = guard_for(&store, alice(), "/a/b/c.ttl")
+            .await
+            .materialize()
+            .await
+            .unwrap();
 
         let created: Vec<&str> = m.created.iter().map(|r| r.graph_iri()).collect();
-        assert_eq!(created, vec![
-            "https://pod.toph.so/a/b/c.ttl",
-            "https://pod.toph.so/a/b/",
-            "https://pod.toph.so/a/",
-        ], "nearest first, and the target itself is among them");
+        assert_eq!(
+            created,
+            vec![
+                "https://pod.toph.so/a/b/c.ttl",
+                "https://pod.toph.so/a/b/",
+                "https://pod.toph.so/a/",
+            ],
+            "nearest first, and the target itself is among them"
+        );
 
-        let linked: Vec<(&str, &str)> = m.linked.iter()
-            .map(|(c, child)| (c.graph_iri(), child.as_str())).collect();
-        assert_eq!(linked, vec![
-            ("https://pod.toph.so/a/b/", "https://pod.toph.so/a/b/c.ttl"),
-            ("https://pod.toph.so/a/", "https://pod.toph.so/a/b/"),
-            ("https://pod.toph.so/", "https://pod.toph.so/a/"),
-        ]);
+        let linked: Vec<(&str, &str)> = m
+            .linked
+            .iter()
+            .map(|(c, child)| (c.graph_iri(), child.as_str()))
+            .collect();
+        assert_eq!(
+            linked,
+            vec![
+                ("https://pod.toph.so/a/b/", "https://pod.toph.so/a/b/c.ttl"),
+                ("https://pod.toph.so/a/", "https://pod.toph.so/a/b/"),
+                ("https://pod.toph.so/", "https://pod.toph.so/a/"),
+            ]
+        );
     }
 
     /// An overwrite creates nothing and links nothing: the parent already
@@ -757,15 +952,30 @@ mod tests {
     #[tokio::test]
     async fn materialize_reports_nothing_for_an_overwrite() {
         let store = OxigraphStore::in_memory().unwrap();
-        seed_acl(&store, "/", &format!(
-            "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/> ; \
+        seed_acl(
+            &store,
+            "/",
+            &format!(
+                "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_DEFAULT}> <https://pod.toph.so/> ; \
              <{ACL_ACCESS_TO}> <https://pod.toph.so/> ; \
              <{ACL_MODE}> <{ACL_READ}>, <{ACL_WRITE}>, <{ACL_APPEND}> ."
-        )).await;
-        guard_for(&store, alice(), "/a.ttl").await.materialize().await.unwrap();
-        crate::resource::put_rdf(&store, &resource("/a.ttl"), &[]).await.unwrap();
+            ),
+        )
+        .await;
+        guard_for(&store, alice(), "/a.ttl")
+            .await
+            .materialize()
+            .await
+            .unwrap();
+        crate::resource::put_rdf(&store, &resource("/a.ttl"), &[])
+            .await
+            .unwrap();
 
-        let m = guard_for(&store, alice(), "/a.ttl").await.materialize().await.unwrap();
+        let m = guard_for(&store, alice(), "/a.ttl")
+            .await
+            .materialize()
+            .await
+            .unwrap();
         assert!(m.created.is_empty(), "nothing was created: {:?}", m.created);
         assert!(m.linked.is_empty(), "nothing was linked: {:?}", m.linked);
     }

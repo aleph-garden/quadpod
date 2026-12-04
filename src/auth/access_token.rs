@@ -274,7 +274,11 @@ mod tests {
     async fn unknown_issuer_is_rejected() {
         let (_r, client, idp) = setup();
         let empty = StaticJwksResolver::new("https://someone-else/", idp.jwks());
-        let at = idp.mint_access_token("https://alice.example/card#me", &client.jkt(), 9_999_999_999);
+        let at = idp.mint_access_token(
+            "https://alice.example/card#me",
+            &client.jkt(),
+            9_999_999_999,
+        );
         assert!(matches!(
             verify_access_token(&at, &empty, 1_000).await,
             Err(AuthError::UnknownIssuer)
@@ -286,7 +290,11 @@ mod tests {
         let (resolver, client, _idp) = setup();
         // a DIFFERENT idp signs, but resolver holds the ORIGINAL idp's jwks
         let attacker = TestIdp::new();
-        let at = attacker.mint_access_token("https://alice.example/card#me", &client.jkt(), 9_999_999_999);
+        let at = attacker.mint_access_token(
+            "https://alice.example/card#me",
+            &client.jkt(),
+            9_999_999_999,
+        );
         assert!(matches!(
             verify_access_token(&at, &resolver, 1_000).await,
             Err(AuthError::BadSignature)
@@ -328,7 +336,9 @@ mod tests {
         let payload = forged_payload("https://alice.example/card#me", &client.jkt());
         let forged = build_jws(&header, &payload, "");
 
-        assert!(verify_access_token(&forged, &resolver, 1_000).await.is_err());
+        assert!(verify_access_token(&forged, &resolver, 1_000)
+            .await
+            .is_err());
     }
 
     /// An HS256-"signed" token (arbitrary signature bytes, the pinned
@@ -345,7 +355,9 @@ mod tests {
         let bogus_signature = URL_SAFE_NO_PAD.encode(b"not-a-real-hmac-signature");
         let forged = build_jws(&header, &payload, &bogus_signature);
 
-        assert!(verify_access_token(&forged, &resolver, 1_000).await.is_err());
+        assert!(verify_access_token(&forged, &resolver, 1_000)
+            .await
+            .is_err());
     }
 
     /// The regression this pairing exists for. RS256 is the algorithm OIDC
@@ -376,7 +388,11 @@ mod tests {
         let client = TestClient::new();
         // The resolver publishes the RSA issuer's key; the token is ES256.
         let resolver = StaticJwksResolver::new("https://idp.example/", rsa_idp.jwks());
-        let at = ec_idp.mint_access_token("https://alice.example/card#me", &client.jkt(), 9_999_999_999);
+        let at = ec_idp.mint_access_token(
+            "https://alice.example/card#me",
+            &client.jkt(),
+            9_999_999_999,
+        );
 
         assert!(matches!(
             verify_access_token(&at, &resolver, 1_000).await,
@@ -392,7 +408,11 @@ mod tests {
         let rsa_idp = TestIdp::new_rsa();
         let client = TestClient::new();
         let resolver = StaticJwksResolver::new("https://idp.example/", ec_idp.jwks());
-        let at = rsa_idp.mint_access_token("https://alice.example/card#me", &client.jkt(), 9_999_999_999);
+        let at = rsa_idp.mint_access_token(
+            "https://alice.example/card#me",
+            &client.jkt(),
+            9_999_999_999,
+        );
 
         assert!(matches!(
             verify_access_token(&at, &resolver, 1_000).await,

@@ -67,7 +67,11 @@ pub async fn reset(store: &dyn SparqlStore) -> Result<ResetReport, AccountError>
              }} }} GROUP BY ?t"
         ))
         .await?;
-    let mut report = ResetReport { passwords: 0, passkeys: 0, sessions: 0 };
+    let mut report = ResetReport {
+        passwords: 0,
+        passkeys: 0,
+        sessions: 0,
+    };
     for s in &counts {
         let n = match s.get("n") {
             Some(Term::Literal(l)) => l.value().parse::<usize>().ok(),
@@ -78,7 +82,11 @@ pub async fn reset(store: &dyn SparqlStore) -> Result<ResetReport, AccountError>
             Some(Term::NamedNode(t)) if t.as_str() == PASSWORD => report.passwords = n,
             Some(Term::NamedNode(t)) if t.as_str() == PASSKEY => report.passkeys = n,
             Some(Term::NamedNode(t)) if t.as_str() == SESSION => report.sessions = n,
-            other => return Err(AccountError::Malformed(format!("unexpected record type {other:?}"))),
+            other => {
+                return Err(AccountError::Malformed(format!(
+                    "unexpected record type {other:?}"
+                )))
+            }
         }
     }
     store
@@ -94,8 +102,11 @@ pub async fn reset(store: &dyn SparqlStore) -> Result<ResetReport, AccountError>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::account::{
+        add_passkey, approve, has_credential, is_approved, set_password, test_passkey, GRAPH,
+        RDF_TYPE,
+    };
     use std::time::UNIX_EPOCH;
-    use crate::account::{add_passkey, approve, has_credential, is_approved, set_password, test_passkey, GRAPH, RDF_TYPE};
 
     fn temp_dir() -> std::path::PathBuf {
         std::env::temp_dir().join(format!("quadpod-reset-{}", uuid::Uuid::new_v4()))
@@ -107,7 +118,9 @@ mod tests {
     /// A store holding a password, two passkeys, one session and one app
     /// approval.
     async fn populate(store: &dyn SparqlStore) {
-        set_password(store, "the quick brown fox jumps").await.unwrap();
+        set_password(store, "the quick brown fox jumps")
+            .await
+            .unwrap();
         add_passkey(store, "a", &test_passkey(1)).await.unwrap();
         add_passkey(store, "b", &test_passkey(2)).await.unwrap();
         store
@@ -120,12 +133,16 @@ mod tests {
             ))
             .await
             .unwrap();
-        approve(store, APP, std::time::SystemTime::UNIX_EPOCH).await.unwrap();
+        approve(store, APP, std::time::SystemTime::UNIX_EPOCH)
+            .await
+            .unwrap();
     }
 
     async fn triples_in_graph(store: &dyn SparqlStore) -> usize {
         store
-            .query_solutions(&format!("SELECT * WHERE {{ GRAPH <{GRAPH}> {{ ?s ?p ?o }} }}"))
+            .query_solutions(&format!(
+                "SELECT * WHERE {{ GRAPH <{GRAPH}> {{ ?s ?p ?o }} }}"
+            ))
             .await
             .unwrap()
             .len()
@@ -135,15 +152,34 @@ mod tests {
     async fn reset_deletes_credentials_sessions_refresh_tokens_and_app_approvals() {
         let store = OxigraphStore::in_memory().unwrap();
         populate(&store).await;
-        let grant = crate::account::RefreshGrant::start(APP, "jkt", "openid webid offline_access", UNIX_EPOCH, UNIX_EPOCH);
+        let grant = crate::account::RefreshGrant::start(
+            APP,
+            "jkt",
+            "openid webid offline_access",
+            UNIX_EPOCH,
+            UNIX_EPOCH,
+        );
         let refresh = crate::account::issue_refresh(&store, &grant).await.unwrap();
         let report = reset(&store).await.unwrap();
-        assert_eq!(report, ResetReport { passwords: 1, passkeys: 2, sessions: 1 });
+        assert_eq!(
+            report,
+            ResetReport {
+                passwords: 1,
+                passkeys: 2,
+                sessions: 1
+            }
+        );
         assert!(!has_credential(&store).await.unwrap());
-        assert!(!is_approved(&store, APP).await.unwrap(), "the app approval stayed");
+        assert!(
+            !is_approved(&store, APP).await.unwrap(),
+            "the app approval stayed"
+        );
         approve(&store, APP, UNIX_EPOCH).await.unwrap();
         assert!(
-            crate::account::redeem_refresh(&store, &refresh, UNIX_EPOCH, |_| true).await.unwrap().is_none(),
+            crate::account::redeem_refresh(&store, &refresh, UNIX_EPOCH, |_| true)
+                .await
+                .unwrap()
+                .is_none(),
             "the refresh token outlived the reset"
         );
     }
@@ -155,8 +191,17 @@ mod tests {
             let store = OxigraphStore::open(&dir).unwrap();
             populate(&store).await;
         }
-        let report = reset_store(&format!("rocksdb:{}", dir.display())).await.unwrap();
-        assert_eq!(report, ResetReport { passwords: 1, passkeys: 2, sessions: 1 });
+        let report = reset_store(&format!("rocksdb:{}", dir.display()))
+            .await
+            .unwrap();
+        assert_eq!(
+            report,
+            ResetReport {
+                passwords: 1,
+                passkeys: 2,
+                sessions: 1
+            }
+        );
         let store = OxigraphStore::open(&dir).unwrap();
         assert!(!has_credential(&store).await.unwrap());
         drop(store);
@@ -170,11 +215,20 @@ mod tests {
         populate(&held).await;
         let before = triples_in_graph(&held).await;
 
-        let err = reset_store(&format!("rocksdb:{}", dir.display())).await.unwrap_err();
+        let err = reset_store(&format!("rocksdb:{}", dir.display()))
+            .await
+            .unwrap_err();
         assert!(matches!(err, ResetError::Running), "{err}");
-        assert_eq!(err.to_string(), "the pod is running on this store; stop it first");
+        assert_eq!(
+            err.to_string(),
+            "the pod is running on this store; stop it first"
+        );
 
-        assert_eq!(triples_in_graph(&held).await, before, "the store is unchanged");
+        assert_eq!(
+            triples_in_graph(&held).await,
+            before,
+            "the store is unchanged"
+        );
         drop(held);
         std::fs::remove_dir_all(&dir).ok();
     }

@@ -1,7 +1,9 @@
 //! Passkeys on the setup and sign-in pages, driven through real WebAuthn
 //! ceremonies by the software authenticator of `webauthn-authenticator-rs`.
 
-use webauthn_authenticator_rs::prelude::{CreationChallengeResponse, RequestChallengeResponse, Url};
+use webauthn_authenticator_rs::prelude::{
+    CreationChallengeResponse, RequestChallengeResponse, Url,
+};
 use webauthn_authenticator_rs::softpasskey::SoftPasskey;
 use webauthn_authenticator_rs::WebauthnAuthenticator as _;
 
@@ -30,7 +32,12 @@ fn authenticator() -> SoftPasskey {
 async fn pod(now: crate::http::account::Clock) -> Fixture {
     let setup = Setup::open(TOKEN.to_owned(), t0() + Duration::from_secs(60 * 60));
     fixture().await.with_account(
-        AccountState::new(NamedNode::new(OWNER).unwrap(), setup, "https://pod.toph.so/").with_clock(now),
+        AccountState::new(
+            NamedNode::new(OWNER).unwrap(),
+            setup,
+            "https://pod.toph.so/",
+        )
+        .with_clock(now),
     )
 }
 
@@ -40,14 +47,24 @@ async fn set_up(b: &mut Browser, key: &mut SoftPasskey, label: &str) -> Page {
     let page = b.get(&format!("/.account/setup?token={TOKEN}")).await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     let csrf = page.field("csrf");
-    let options = b.post("/.account/setup/passkey/options", &[("csrf", &csrf), ("token", TOKEN)]).await;
+    let options = b
+        .post(
+            "/.account/setup/passkey/options",
+            &[("csrf", &csrf), ("token", TOKEN)],
+        )
+        .await;
     assert_eq!(options.status, StatusCode::OK, "{}", options.body);
     let options: CreationChallengeResponse = serde_json::from_str(&options.body).unwrap();
     let credential = key.do_registration(origin(), options).unwrap();
     let credential = serde_json::to_string(&credential).unwrap();
     b.post(
         "/.account/setup/passkey",
-        &[("csrf", &csrf), ("token", TOKEN), ("label", label), ("credential", &credential)],
+        &[
+            ("csrf", &csrf),
+            ("token", TOKEN),
+            ("label", label),
+            ("credential", &credential),
+        ],
     )
     .await
 }
@@ -73,7 +90,9 @@ async fn assertion_with(
     let page = b.get("/.account/login").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     let csrf = page.field("csrf");
-    let options = b.post("/.account/login/passkey/options", &[("csrf", &csrf)]).await;
+    let options = b
+        .post("/.account/login/passkey/options", &[("csrf", &csrf)])
+        .await;
     assert_eq!(options.status, StatusCode::OK, "{}", options.body);
     let mut options: serde_json::Value = serde_json::from_str(&options.body).unwrap();
     edit(&mut options);
@@ -87,7 +106,11 @@ async fn assertion(b: &mut Browser, key: &mut SoftPasskey) -> (String, String) {
 }
 
 async fn sign_in(b: &mut Browser, csrf: &str, credential: &str) -> Page {
-    b.post("/.account/login/passkey", &[("csrf", csrf), ("credential", credential)]).await
+    b.post(
+        "/.account/login/passkey",
+        &[("csrf", csrf), ("credential", credential)],
+    )
+    .await
 }
 
 /// The stored passkeys as their serialised JSON.
@@ -106,15 +129,38 @@ async fn the_pages_offer_a_passkey_and_serve_its_script() {
     let f = pod(now).await;
     let mut b = Browser::new(&f);
     let setup = b.get(&format!("/.account/setup?token={TOKEN}")).await;
-    assert!(setup.body.contains(r#"action="setup/passkey""#), "{}", setup.body);
-    assert!(setup.body.contains(r#"<script src="passkey.js"></script>"#), "{}", setup.body);
+    assert!(
+        setup.body.contains(r#"action="setup/passkey""#),
+        "{}",
+        setup.body
+    );
+    assert!(
+        setup.body.contains(r#"<script src="passkey.js"></script>"#),
+        "{}",
+        setup.body
+    );
     let login = b.get("/.account/login").await;
-    assert!(login.body.contains(r#"action="login/passkey""#), "{}", login.body);
-    assert!(login.body.contains(r#"<script src="passkey.js"></script>"#), "{}", login.body);
+    assert!(
+        login.body.contains(r#"action="login/passkey""#),
+        "{}",
+        login.body
+    );
+    assert!(
+        login.body.contains(r#"<script src="passkey.js"></script>"#),
+        "{}",
+        login.body
+    );
     let script = b.get("/.account/passkey.js").await;
     assert_eq!(script.status, StatusCode::OK);
-    assert_eq!(script.headers[header::CONTENT_TYPE], "text/javascript; charset=utf-8");
-    assert!(script.body.contains("navigator.credentials.create"), "{}", script.body);
+    assert_eq!(
+        script.headers[header::CONTENT_TYPE],
+        "text/javascript; charset=utf-8"
+    );
+    assert!(
+        script.body.contains("navigator.credentials.create"),
+        "{}",
+        script.body
+    );
 }
 
 #[tokio::test]
@@ -129,9 +175,13 @@ async fn setup_completes_with_a_passkey() {
     let records = crate::account::passkeys(f.store.as_ref()).await.unwrap();
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].label, "laptop");
-    assert!(!crate::account::has_password(f.store.as_ref()).await.unwrap());
+    assert!(!crate::account::has_password(f.store.as_ref())
+        .await
+        .unwrap());
     assert!(b.get("/.account/").await.body.contains("Signed in"));
-    let again = Browser::new(&f).get(&format!("/.account/setup?token={TOKEN}")).await;
+    let again = Browser::new(&f)
+        .get(&format!("/.account/setup?token={TOKEN}"))
+        .await;
     assert_eq!(again.status, StatusCode::FORBIDDEN, "the token is consumed");
 }
 
@@ -140,11 +190,22 @@ async fn registration_options_need_the_setup_token() {
     let (_, now) = test_clock(t0());
     let f = pod(now).await;
     let mut b = Browser::new(&f);
-    let csrf = b.get(&format!("/.account/setup?token={TOKEN}")).await.field("csrf");
+    let csrf = b
+        .get(&format!("/.account/setup?token={TOKEN}"))
+        .await
+        .field("csrf");
     let previous = crate::account::random_token();
-    let page = b.post("/.account/setup/passkey/options", &[("csrf", &csrf), ("token", &previous)]).await;
+    let page = b
+        .post(
+            "/.account/setup/passkey/options",
+            &[("csrf", &csrf), ("token", &previous)],
+        )
+        .await;
     assert_eq!(page.status, StatusCode::FORBIDDEN);
-    assert!(page.set_cookie("qp_ceremony").is_none(), "a ceremony started");
+    assert!(
+        page.set_cookie("qp_ceremony").is_none(),
+        "a ceremony started"
+    );
 }
 
 #[tokio::test]
@@ -178,7 +239,8 @@ async fn an_assertion_for_an_unknown_credential_creates_no_session_and_counts_as
 
     let mut b = Browser::from(&f, "203.0.113.7:4711");
     let (csrf, credential) = assertion_with(&mut b, &mut unknown, |options| {
-        options["publicKey"]["allowCredentials"] = serde_json::json!([{ "type": "public-key", "id": unknown_id }]);
+        options["publicKey"]["allowCredentials"] =
+            serde_json::json!([{ "type": "public-key", "id": unknown_id }]);
     })
     .await;
     let page = sign_in(&mut b, &csrf, &credential).await;
@@ -220,7 +282,10 @@ async fn an_expired_challenge_is_refused() {
     let page = sign_in(&mut b, &csrf, &credential).await;
     assert_eq!(page.status, StatusCode::FORBIDDEN, "{}", page.body);
     assert!(page.body.contains("Sign-in failed."), "{}", page.body);
-    assert!(b.cookie("qp_session").is_none(), "the expired challenge signed in");
+    assert!(
+        b.cookie("qp_session").is_none(),
+        "the expired challenge signed in"
+    );
 }
 
 #[tokio::test]
@@ -235,8 +300,16 @@ async fn every_passkey_post_needs_the_csrf_token() {
         "/.account/login/passkey/options",
         "/.account/login/passkey",
     ] {
-        let page = b.post(path, &[("token", TOKEN), ("label", "laptop"), ("credential", "{}")]).await;
+        let page = b
+            .post(
+                path,
+                &[("token", TOKEN), ("label", "laptop"), ("credential", "{}")],
+            )
+            .await;
         assert_eq!(page.status, StatusCode::FORBIDDEN, "{path}");
-        assert!(page.set_cookie("qp_ceremony").is_none(), "{path} started a ceremony");
+        assert!(
+            page.set_cookie("qp_ceremony").is_none(),
+            "{path} started a ceremony"
+        );
     }
 }

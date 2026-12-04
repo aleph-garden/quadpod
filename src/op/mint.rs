@@ -42,7 +42,9 @@ pub fn mint_access_token(
     };
     payload.set_claim("aud", Some(aud)).expect("set aud claim");
     if let Some(id) = client_id {
-        payload.set_claim("azp", Some(json!(id))).expect("set azp claim");
+        payload
+            .set_claim("azp", Some(json!(id)))
+            .expect("set azp claim");
     }
     payload
         .set_claim("jti", Some(json!(uuid::Uuid::new_v4().to_string())))
@@ -64,20 +66,39 @@ pub struct IdToken<'a> {
 /// A signed ID Token (Solid-OIDC §7). Claims: `iss`, `sub` and `webid`,
 /// `aud` and `azp` = the client ID, `nonce` when one was sent, `auth_time`,
 /// `cnf.jkt`, `iat` = `now_unix`, and `exp` = `iat` + [`ID_TOKEN_TTL_SECS`].
-pub fn mint_id_token(keys: &KeySet, space: &StorageSpace, t: &IdToken<'_>, now_unix: i64) -> String {
+pub fn mint_id_token(
+    keys: &KeySet,
+    space: &StorageSpace,
+    t: &IdToken<'_>,
+    now_unix: i64,
+) -> String {
     let mut payload = common_claims(space, t.webid, t.jkt, now_unix, ID_TOKEN_TTL_SECS);
-    payload.set_claim("aud", Some(json!(t.client_id))).expect("set aud claim");
-    payload.set_claim("azp", Some(json!(t.client_id))).expect("set azp claim");
-    payload.set_claim("auth_time", Some(json!(t.auth_time_unix))).expect("set auth_time claim");
+    payload
+        .set_claim("aud", Some(json!(t.client_id)))
+        .expect("set aud claim");
+    payload
+        .set_claim("azp", Some(json!(t.client_id)))
+        .expect("set azp claim");
+    payload
+        .set_claim("auth_time", Some(json!(t.auth_time_unix)))
+        .expect("set auth_time claim");
     if let Some(nonce) = t.nonce {
-        payload.set_claim("nonce", Some(json!(nonce))).expect("set nonce claim");
+        payload
+            .set_claim("nonce", Some(json!(nonce)))
+            .expect("set nonce claim");
     }
     keys.sign_jwt(&payload)
 }
 
 /// The claims both tokens carry: `iss`, `sub`, `webid`, `cnf.jkt`, `iat` and
 /// `exp` = `iat` + `ttl`.
-fn common_claims(space: &StorageSpace, webid: &NamedNode, jkt: &str, now_unix: i64, ttl: i64) -> JwtPayload {
+fn common_claims(
+    space: &StorageSpace,
+    webid: &NamedNode,
+    jkt: &str,
+    now_unix: i64,
+    ttl: i64,
+) -> JwtPayload {
     let issuer = space.root().graph_iri().to_string();
     let mut payload = JwtPayload::new();
     payload.set_issuer(&issuer);
@@ -218,7 +239,12 @@ mod tests {
     fn claims(token: &str) -> serde_json::Value {
         use base64::Engine as _;
         let segment = token.split('.').nth(1).expect("compact JWS has a payload");
-        serde_json::from_slice(&base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(segment).unwrap()).unwrap()
+        serde_json::from_slice(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(segment)
+                .unwrap(),
+        )
+        .unwrap()
     }
 
     #[tokio::test]
@@ -228,12 +254,21 @@ mod tests {
         let space = crate::space::StorageSpace::new("https://pod.toph.so/").unwrap();
         let webid = NamedNode::new("https://pod.toph.so/profile#it").unwrap();
         let now = 1_700_000_000_i64;
-        let token = mint_access_token(&keys, &space, &webid, "jkt", Some("https://app.example/id"), now);
+        let token = mint_access_token(
+            &keys,
+            &space,
+            &webid,
+            "jkt",
+            Some("https://app.example/id"),
+            now,
+        );
 
         let raw = claims(&token);
         assert_eq!(raw["aud"], json!(["solid", "https://app.example/id"]));
         assert_eq!(raw["azp"], "https://app.example/id");
-        let verified = verify_access_token(&token, &resolver_for(&keys), now + 10).await.expect("verifies");
+        let verified = verify_access_token(&token, &resolver_for(&keys), now + 10)
+            .await
+            .expect("verifies");
         assert_eq!(verified.webid, webid.as_str());
         remove_test_key_file(&p);
     }
@@ -244,10 +279,18 @@ mod tests {
         let keys = KeySet::load_or_generate(&p).unwrap();
         let space = crate::space::StorageSpace::new("https://pod.toph.so/").unwrap();
         let webid = NamedNode::new("https://pod.toph.so/profile#it").unwrap();
-        let t = IdToken { webid: &webid, jkt: "jkt-1", client_id: "https://app.example/id", nonce: Some("n-0S6"), auth_time_unix: 1_699_999_000 };
+        let t = IdToken {
+            webid: &webid,
+            jkt: "jkt-1",
+            client_id: "https://app.example/id",
+            nonce: Some("n-0S6"),
+            auth_time_unix: 1_699_999_000,
+        };
         let token = mint_id_token(&keys, &space, &t, 1_700_000_000);
 
-        let payload = keys.verify_own_jwt(&token).expect("the pod's own key signed it");
+        let payload = keys
+            .verify_own_jwt(&token)
+            .expect("the pod's own key signed it");
         assert_eq!(payload.issuer(), Some("https://pod.toph.so/"));
         let raw = claims(&token);
         assert_eq!(raw["sub"], webid.as_str());
@@ -271,7 +314,13 @@ mod tests {
         let other = KeySet::load_or_generate(&q).unwrap();
         let space = crate::space::StorageSpace::new("https://pod.toph.so/").unwrap();
         let webid = NamedNode::new("https://pod.toph.so/profile#it").unwrap();
-        let t = IdToken { webid: &webid, jkt: "j", client_id: "https://app.example/id", nonce: None, auth_time_unix: 1 };
+        let t = IdToken {
+            webid: &webid,
+            jkt: "j",
+            client_id: "https://app.example/id",
+            nonce: None,
+            auth_time_unix: 1,
+        };
         let token = mint_id_token(&other, &space, &t, 2);
         assert!(keys.verify_own_jwt(&token).is_none());
         assert!(keys.verify_own_jwt("not.a.jwt").is_none());

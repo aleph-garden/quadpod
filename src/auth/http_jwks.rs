@@ -94,10 +94,14 @@ impl HttpJwksResolver {
             format!("{issuer}/.well-known/openid-configuration")
         };
 
-        let (discovery_body, _) =
-            guarded_get(&self.client, &discovery_url, "application/json", &self.policy)
-                .await
-                .map_err(|_| AuthError::UnknownIssuer)?;
+        let (discovery_body, _) = guarded_get(
+            &self.client,
+            &discovery_url,
+            "application/json",
+            &self.policy,
+        )
+        .await
+        .map_err(|_| AuthError::UnknownIssuer)?;
         let discovery: Value =
             serde_json::from_str(&discovery_body).map_err(|_| AuthError::UnknownIssuer)?;
         let jwks_uri = discovery
@@ -285,9 +289,7 @@ mod tests {
         ));
     }
 
-    async fn failing_discovery_handler(
-        State(hits): State<Arc<AtomicUsize>>,
-    ) -> StatusCode {
+    async fn failing_discovery_handler(State(hits): State<Arc<AtomicUsize>>) -> StatusCode {
         hits.fetch_add(1, Ordering::SeqCst);
         StatusCode::INTERNAL_SERVER_ERROR
     }

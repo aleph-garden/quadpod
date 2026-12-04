@@ -9,20 +9,30 @@ async fn no_origin_means_no_cors_headers() {
     let get = f.owner_request("GET", "/").body(Body::empty()).unwrap();
     let res = f.app.oneshot(get).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
-    assert!(res.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
-    assert!(res.headers().get(header::ACCESS_CONTROL_EXPOSE_HEADERS).is_none());
+    assert!(res
+        .headers()
+        .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+        .is_none());
+    assert!(res
+        .headers()
+        .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+        .is_none());
 }
 
 #[tokio::test]
 async fn an_origin_is_reflected_and_vary_keeps_accept() {
     let f = fixture().await;
-    let get = f.owner_request("GET", "/")
+    let get = f
+        .owner_request("GET", "/")
         .header(header::ORIGIN, "https://app.example")
-        .body(Body::empty()).unwrap();
+        .body(Body::empty())
+        .unwrap();
     let res = f.app.oneshot(get).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     assert_eq!(
-        res.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
+        res.headers()
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            .unwrap(),
         "https://app.example"
     );
     // One field line carrying both, not one line each. RFC 9110 §5.3 lets a
@@ -30,8 +40,12 @@ async fn an_origin_is_reflected_and_vary_keeps_accept() {
     // then sees half the list, and that is what the conformance harness
     // does. Asserting over `get_all` would pass either way, which is why
     // this asserts the line count first.
-    let vary: Vec<&str> = res.headers().get_all(header::VARY)
-        .iter().map(|v| v.to_str().unwrap()).collect();
+    let vary: Vec<&str> = res
+        .headers()
+        .get_all(header::VARY)
+        .iter()
+        .map(|v| v.to_str().unwrap())
+        .collect();
     assert_eq!(vary.len(), 1, "Vary must be one field line: {vary:?}");
     // `Origin` with a capital O: the suite compares the field value as a
     // case-sensitive string.
@@ -42,12 +56,18 @@ async fn an_origin_is_reflected_and_vary_keeps_accept() {
 #[tokio::test]
 async fn expose_headers_is_enumerated_and_not_a_wildcard() {
     let f = fixture().await;
-    let get = f.owner_request("GET", "/")
+    let get = f
+        .owner_request("GET", "/")
         .header(header::ORIGIN, "https://app.example")
-        .body(Body::empty()).unwrap();
+        .body(Body::empty())
+        .unwrap();
     let res = f.app.oneshot(get).await.unwrap();
-    let exposed = res.headers()
-        .get(header::ACCESS_CONTROL_EXPOSE_HEADERS).unwrap().to_str().unwrap();
+    let exposed = res
+        .headers()
+        .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+        .unwrap()
+        .to_str()
+        .unwrap();
     assert_ne!(exposed, "*");
     assert!(exposed.contains("ETag"), "{exposed}");
     assert!(exposed.contains("WAC-Allow"), "{exposed}");
@@ -56,27 +76,49 @@ async fn expose_headers_is_enumerated_and_not_a_wildcard() {
 #[tokio::test]
 async fn allow_and_accept_patch_advertise_the_method() {
     let f = fixture().await;
-    f.put_turtle("/c/thing", "<#a> <http://example.org/b> \"c\" .").await;
+    f.put_turtle("/c/thing", "<#a> <http://example.org/b> \"c\" .")
+        .await;
 
     // Every target shape, because `allowed_methods` has three arms and a
     // fix to one of them is not a fix to the others.
     for path in ["/c/thing", "/c/", "/"] {
-        let get = f.app.clone().oneshot(f.owner_request("GET", path)
-            .header(header::ACCEPT, "text/turtle")
-            .body(Body::empty()).unwrap()).await.unwrap();
+        let get = f
+            .app
+            .clone()
+            .oneshot(
+                f.owner_request("GET", path)
+                    .header(header::ACCEPT, "text/turtle")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(get.status(), StatusCode::OK, "GET {path}");
         let allow = get.headers()[header::ALLOW].to_str().unwrap();
         assert!(allow.contains("PATCH"), "GET {path} Allow: {allow}");
         assert_eq!(
-            get.headers()["accept-patch"].to_str().unwrap(), "text/n3",
+            get.headers()["accept-patch"].to_str().unwrap(),
+            "text/n3",
             "GET {path}"
         );
 
-        let opt = f.app.clone().oneshot(Request::builder()
-            .method("OPTIONS").uri(path).body(Body::empty()).unwrap()).await.unwrap();
+        let opt = f
+            .app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("OPTIONS")
+                    .uri(path)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         let allow = opt.headers()[header::ALLOW].to_str().unwrap();
         assert!(allow.contains("PATCH"), "OPTIONS {path} Allow: {allow}");
-        let acam = opt.headers()[header::ACCESS_CONTROL_ALLOW_METHODS].to_str().unwrap();
+        let acam = opt.headers()[header::ACCESS_CONTROL_ALLOW_METHODS]
+            .to_str()
+            .unwrap();
         assert!(acam.contains("PATCH"), "OPTIONS {path} ACAM: {acam}");
         assert_eq!(opt.headers()["accept-patch"].to_str().unwrap(), "text/n3");
     }
@@ -88,19 +130,41 @@ async fn allow_and_accept_patch_advertise_the_method() {
 #[tokio::test]
 async fn accept_put_advertises_every_writable_format_and_version() {
     let f = fixture().await;
-    f.put_turtle("/c/thing", "<#a> <http://example.org/b> \"c\" .").await;
+    f.put_turtle("/c/thing", "<#a> <http://example.org/b> \"c\" .")
+        .await;
 
     for path in ["/c/thing", "/c/", "/"] {
-        let get = f.app.clone().oneshot(f.owner_request("GET", path)
-            .header(header::ACCEPT, "text/turtle")
-            .body(Body::empty()).unwrap()).await.unwrap();
+        let get = f
+            .app
+            .clone()
+            .oneshot(
+                f.owner_request("GET", path)
+                    .header(header::ACCEPT, "text/turtle")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(get.status(), StatusCode::OK, "GET {path}");
         let put = get.headers()["accept-put"].to_str().unwrap().to_string();
 
-        let opt = f.app.clone().oneshot(Request::builder()
-            .method("OPTIONS").uri(path).body(Body::empty()).unwrap()).await.unwrap();
+        let opt = f
+            .app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("OPTIONS")
+                    .uri(path)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         let opt_put = opt.headers()["accept-put"].to_str().unwrap().to_string();
-        assert_eq!(put, opt_put, "GET and OPTIONS must advertise the same thing at {path}");
+        assert_eq!(
+            put, opt_put,
+            "GET and OPTIONS must advertise the same thing at {path}"
+        );
 
         for fmt in Format::ALL {
             let mt = fmt.media_type();
@@ -122,42 +186,93 @@ async fn accept_put_advertises_every_writable_format_and_version() {
 #[tokio::test]
 async fn the_write_advertisement_is_scoped_to_what_the_target_allows() {
     let f = fixture().await;
-    f.put_turtle("/c/thing", "<#a> <http://example.org/b> \"c\" .").await;
+    f.put_turtle("/c/thing", "<#a> <http://example.org/b> \"c\" .")
+        .await;
 
-    let container = f.app.clone().oneshot(Request::builder()
-        .method("OPTIONS").uri("/c/").body(Body::empty()).unwrap()).await.unwrap();
+    let container = f
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("OPTIONS")
+                .uri("/c/")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     let post = container.headers()["accept-post"].to_str().unwrap();
     assert!(post.contains("*/*"), "a POSTed child may be a blob: {post}");
     assert!(post.contains("text/turtle"), "{post}");
     let put = container.headers()["accept-put"].to_str().unwrap();
-    assert!(!put.contains("*/*"), "a container's own representation must be RDF: {put}");
+    assert!(
+        !put.contains("*/*"),
+        "a container's own representation must be RDF: {put}"
+    );
 
-    let resource = f.app.clone().oneshot(Request::builder()
-        .method("OPTIONS").uri("/c/thing").body(Body::empty()).unwrap()).await.unwrap();
-    assert!(resource.headers()["accept-put"].to_str().unwrap().contains("*/*"));
+    let resource = f
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("OPTIONS")
+                .uri("/c/thing")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(resource.headers()["accept-put"]
+        .to_str()
+        .unwrap()
+        .contains("*/*"));
     assert!(
         resource.headers().get("accept-post").is_none(),
         "POST is not in a resource's Allow, so it must not be advertised"
     );
 
-    let aux = f.app.clone().oneshot(Request::builder()
-        .method("OPTIONS").uri("/.aux/thing.acl").body(Body::empty()).unwrap()).await.unwrap();
+    let aux = f
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("OPTIONS")
+                .uri("/.aux/thing.acl")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     let aux_put = aux.headers()["accept-put"].to_str().unwrap();
     assert!(aux_put.contains("text/turtle"), "{aux_put}");
-    assert!(!aux_put.contains("*/*"), "an auxiliary is a policy document, never a blob: {aux_put}");
+    assert!(
+        !aux_put.contains("*/*"),
+        "an auxiliary is a policy document, never a blob: {aux_put}"
+    );
     assert!(aux.headers().get("accept-post").is_none());
 }
 
 #[tokio::test]
 async fn accept_patch_is_exposed_to_cross_origin_readers() {
     let f = fixture().await;
-    f.put_turtle("/thing", "<#a> <http://example.org/b> \"c\" .").await;
+    f.put_turtle("/thing", "<#a> <http://example.org/b> \"c\" .")
+        .await;
 
-    let res = f.app.clone().oneshot(f.owner_request("GET", "/thing")
-        .header(header::ORIGIN, "https://app.example")
-        .header(header::ACCEPT, "text/turtle")
-        .body(Body::empty()).unwrap()).await.unwrap();
-    let exposed = res.headers()[header::ACCESS_CONTROL_EXPOSE_HEADERS].to_str().unwrap();
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("GET", "/thing")
+                .header(header::ORIGIN, "https://app.example")
+                .header(header::ACCEPT, "text/turtle")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let exposed = res.headers()[header::ACCESS_CONTROL_EXPOSE_HEADERS]
+        .to_str()
+        .unwrap();
     assert!(exposed.contains("Accept-Patch"), "{exposed}");
 }
 
@@ -167,13 +282,24 @@ async fn accept_patch_is_exposed_to_cross_origin_readers() {
 #[tokio::test]
 async fn the_write_advertisement_is_exposed_to_cross_origin_readers() {
     let f = fixture().await;
-    f.put_turtle("/thing", "<#a> <http://example.org/b> \"c\" .").await;
+    f.put_turtle("/thing", "<#a> <http://example.org/b> \"c\" .")
+        .await;
 
-    let res = f.app.clone().oneshot(f.owner_request("GET", "/thing")
-        .header(header::ORIGIN, "https://app.example")
-        .header(header::ACCEPT, "text/turtle")
-        .body(Body::empty()).unwrap()).await.unwrap();
-    let exposed = res.headers()[header::ACCESS_CONTROL_EXPOSE_HEADERS].to_str().unwrap();
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("GET", "/thing")
+                .header(header::ORIGIN, "https://app.example")
+                .header(header::ACCEPT, "text/turtle")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let exposed = res.headers()[header::ACCESS_CONTROL_EXPOSE_HEADERS]
+        .to_str()
+        .unwrap();
     assert!(exposed.contains("Accept-Put"), "{exposed}");
     assert!(exposed.contains("Accept-Post"), "{exposed}");
 }
@@ -184,16 +310,24 @@ async fn the_write_advertisement_is_exposed_to_cross_origin_readers() {
 #[tokio::test]
 async fn cors_headers_survive_a_401() {
     let f = fixture().await;
-    let get = Request::builder().method("GET").uri("/")
+    let get = Request::builder()
+        .method("GET")
+        .uri("/")
         .header(header::ORIGIN, "https://app.example")
-        .body(Body::empty()).unwrap();
+        .body(Body::empty())
+        .unwrap();
     let res = f.app.oneshot(get).await.unwrap();
     assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(
-        res.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
+        res.headers()
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            .unwrap(),
         "https://app.example"
     );
-    assert!(res.headers().get(header::ACCESS_CONTROL_EXPOSE_HEADERS).is_some());
+    assert!(res
+        .headers()
+        .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+        .is_some());
 }
 
 // A preflight carries no credentials by construction, the browser sends
@@ -201,10 +335,13 @@ async fn cors_headers_survive_a_401() {
 #[tokio::test]
 async fn options_answers_without_credentials() {
     let f = fixture().await;
-    let req = Request::builder().method("OPTIONS").uri("/")
+    let req = Request::builder()
+        .method("OPTIONS")
+        .uri("/")
         .header(header::ORIGIN, "https://app.example")
         .header("access-control-request-method", "POST")
-        .body(Body::empty()).unwrap();
+        .body(Body::empty())
+        .unwrap();
     let res = f.app.oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::NO_CONTENT);
     assert_eq!(body_string(res).await, "");
@@ -213,14 +350,21 @@ async fn options_answers_without_credentials() {
 #[tokio::test]
 async fn options_mirrors_exactly_the_requested_headers() {
     let f = fixture().await;
-    let req = Request::builder().method("OPTIONS").uri("/")
+    let req = Request::builder()
+        .method("OPTIONS")
+        .uri("/")
         .header(header::ORIGIN, "https://app.example")
         .header("access-control-request-method", "GET")
         .header("access-control-request-headers", "X-CUSTOM, Content-Type")
-        .body(Body::empty()).unwrap();
+        .body(Body::empty())
+        .unwrap();
     let res = f.app.oneshot(req).await.unwrap();
-    let allowed = res.headers()
-        .get(header::ACCESS_CONTROL_ALLOW_HEADERS).unwrap().to_str().unwrap();
+    let allowed = res
+        .headers()
+        .get(header::ACCESS_CONTROL_ALLOW_HEADERS)
+        .unwrap()
+        .to_str()
+        .unwrap();
     assert!(allowed.contains("X-CUSTOM"), "{allowed}");
     assert!(allowed.contains("Content-Type"), "{allowed}");
     // The negative half: `accept-acah` asserts Accept is ABSENT when it was
@@ -232,30 +376,55 @@ async fn options_mirrors_exactly_the_requested_headers() {
 #[tokio::test]
 async fn options_omits_allow_headers_when_none_were_requested() {
     let f = fixture().await;
-    let req = Request::builder().method("OPTIONS").uri("/")
+    let req = Request::builder()
+        .method("OPTIONS")
+        .uri("/")
         .header(header::ORIGIN, "https://app.example")
-        .body(Body::empty()).unwrap();
+        .body(Body::empty())
+        .unwrap();
     let res = f.app.oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::NO_CONTENT);
-    assert!(res.headers().get(header::ACCESS_CONTROL_ALLOW_HEADERS).is_none());
+    assert!(res
+        .headers()
+        .get(header::ACCESS_CONTROL_ALLOW_HEADERS)
+        .is_none());
 }
 
 #[tokio::test]
 async fn options_advertises_the_methods_the_target_accepts() {
     let f = fixture().await;
 
-    let on_container = Request::builder().method("OPTIONS").uri("/box/")
-        .body(Body::empty()).unwrap();
+    let on_container = Request::builder()
+        .method("OPTIONS")
+        .uri("/box/")
+        .body(Body::empty())
+        .unwrap();
     let res = f.app.clone().oneshot(on_container).await.unwrap();
-    let allow = res.headers().get(header::ALLOW).unwrap().to_str().unwrap().to_string();
-    let acam = res.headers()
-        .get(header::ACCESS_CONTROL_ALLOW_METHODS).unwrap().to_str().unwrap();
+    let allow = res
+        .headers()
+        .get(header::ALLOW)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    let acam = res
+        .headers()
+        .get(header::ACCESS_CONTROL_ALLOW_METHODS)
+        .unwrap()
+        .to_str()
+        .unwrap();
     assert!(allow.contains("POST"), "{allow}");
     assert!(allow.contains("OPTIONS"), "{allow}");
-    assert_eq!(allow, acam, "Allow and Access-Control-Allow-Methods must agree");
+    assert_eq!(
+        allow, acam,
+        "Allow and Access-Control-Allow-Methods must agree"
+    );
 
-    let on_resource = Request::builder().method("OPTIONS").uri("/foo")
-        .body(Body::empty()).unwrap();
+    let on_resource = Request::builder()
+        .method("OPTIONS")
+        .uri("/foo")
+        .body(Body::empty())
+        .unwrap();
     let res = f.app.oneshot(on_resource).await.unwrap();
     let allow = res.headers().get(header::ALLOW).unwrap().to_str().unwrap();
     assert!(!allow.contains("POST"), "{allow}");
@@ -267,8 +436,11 @@ async fn options_advertises_the_methods_the_target_accepts() {
 #[tokio::test]
 async fn options_on_the_unallocated_reserved_namespace_is_404() {
     let f = fixture().await;
-    let req = Request::builder().method("OPTIONS").uri("/.aux/bogus/x")
-        .body(Body::empty()).unwrap();
+    let req = Request::builder()
+        .method("OPTIONS")
+        .uri("/.aux/bogus/x")
+        .body(Body::empty())
+        .unwrap();
     let res = f.app.oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
 }
@@ -295,10 +467,15 @@ async fn wac_allow_reports_both_groups_and_appends_with_write() {
 #[tokio::test]
 async fn wac_allow_reports_public_read_when_the_acl_grants_it() {
     let f = fixture().await;
-    let put = f.owner_request("PUT", "/foo")
+    let put = f
+        .owner_request("PUT", "/foo")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"Toph\" .")).unwrap();
-    assert_eq!(f.app.clone().oneshot(put).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from("<#it> <http://schema.org/name> \"Toph\" ."))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     let acl = format!(
         "<#public> <http://www.w3.org/ns/auth/acl#agentClass> <http://xmlns.com/foaf/0.1/Agent> ; \
@@ -309,9 +486,11 @@ async fn wac_allow_reports_public_read_when_the_acl_grants_it() {
                   <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Read>, \
                                                        <http://www.w3.org/ns/auth/acl#Control> ."
     );
-    let put_acl = f.owner_request("PUT", "/.aux/foo.acl")
+    let put_acl = f
+        .owner_request("PUT", "/.aux/foo.acl")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(acl)).unwrap();
+        .body(Body::from(acl))
+        .unwrap();
     let status = f.app.clone().oneshot(put_acl).await.unwrap().status();
     assert!(status.is_success(), "writing the ACL returned {status}");
 
@@ -329,20 +508,38 @@ async fn wac_allow_reports_public_read_when_the_acl_grants_it() {
 #[tokio::test]
 async fn reads_advertise_the_methods_the_target_supports() {
     let f = fixture().await;
-    let put = f.owner_request("PUT", "/box/doc")
-        .header(header::CONTENT_TYPE, "text/turtle").body(Body::from("")).unwrap();
-    assert_eq!(f.app.clone().oneshot(put).await.unwrap().status(), StatusCode::CREATED);
+    let put = f
+        .owner_request("PUT", "/box/doc")
+        .header(header::CONTENT_TYPE, "text/turtle")
+        .body(Body::from(""))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     for (method, path, expected) in [
-        ("GET", "/box/", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"),
-        ("HEAD", "/box/", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"),
+        (
+            "GET",
+            "/box/",
+            "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS",
+        ),
+        (
+            "HEAD",
+            "/box/",
+            "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS",
+        ),
         ("GET", "/box/doc", "GET, HEAD, PUT, PATCH, DELETE, OPTIONS"),
         ("HEAD", "/box/doc", "GET, HEAD, PUT, PATCH, DELETE, OPTIONS"),
     ] {
         let req = f.owner_request(method, path).body(Body::empty()).unwrap();
         let res = f.app.clone().oneshot(req).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK, "{method} {path}");
-        assert_eq!(res.headers().get(header::ALLOW).unwrap(), expected, "{method} {path}");
+        assert_eq!(
+            res.headers().get(header::ALLOW).unwrap(),
+            expected,
+            "{method} {path}"
+        );
     }
 }
 
@@ -353,14 +550,21 @@ async fn the_root_does_not_advertise_delete() {
     let f = fixture().await;
     let get = f.owner_request("GET", "/").body(Body::empty()).unwrap();
     let res = f.app.oneshot(get).await.unwrap();
-    assert_eq!(res.headers().get(header::ALLOW).unwrap(), "GET, HEAD, POST, PUT, PATCH, OPTIONS");
+    assert_eq!(
+        res.headers().get(header::ALLOW).unwrap(),
+        "GET, HEAD, POST, PUT, PATCH, OPTIONS"
+    );
 }
 
 /// Every `Link` field line on a response, joined the way a browser's
 /// `Headers.get` joins them, which is what a client parses.
 fn links(res: &axum::response::Response) -> String {
-    res.headers().get_all(header::LINK)
-        .iter().map(|v| v.to_str().unwrap()).collect::<Vec<_>>().join(", ")
+    res.headers()
+        .get_all(header::LINK)
+        .iter()
+        .map(|v| v.to_str().unwrap())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 // LDP §5.2.1.4: a server exposing containers MUST advertise the container
@@ -370,15 +574,22 @@ fn links(res: &axum::response::Response) -> String {
 #[tokio::test]
 async fn a_container_advertises_its_ldp_type() {
     let f = fixture().await;
-    f.put_turtle("/notes/a", "<#it> <http://schema.org/name> \"a\" .").await;
+    f.put_turtle("/notes/a", "<#it> <http://schema.org/name> \"a\" .")
+        .await;
 
     for path in ["/", "/notes/"] {
         let get = f.owner_request("GET", path).body(Body::empty()).unwrap();
         let res = f.app.clone().oneshot(get).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK, "{path}");
         let link = links(&res);
-        assert!(link.contains("<http://www.w3.org/ns/ldp#BasicContainer>; rel=\"type\""), "{path}: {link}");
-        assert!(link.contains("<http://www.w3.org/ns/ldp#Container>; rel=\"type\""), "{path}: {link}");
+        assert!(
+            link.contains("<http://www.w3.org/ns/ldp#BasicContainer>; rel=\"type\""),
+            "{path}: {link}"
+        );
+        assert!(
+            link.contains("<http://www.w3.org/ns/ldp#Container>; rel=\"type\""),
+            "{path}: {link}"
+        );
         // The auxiliary advertisement is a separate concern and must survive
         // beside it: both travel in `Link`, and one overwriting the other
         // would take the ACL URL away from every client mid-create-flow.
@@ -395,11 +606,23 @@ async fn each_link_field_line_carries_exactly_one_link() {
     let f = fixture().await;
     let get = f.owner_request("GET", "/").body(Body::empty()).unwrap();
     let res = f.app.oneshot(get).await.unwrap();
-    let lines: Vec<&str> = res.headers().get_all(header::LINK)
-        .iter().map(|v| v.to_str().unwrap()).collect();
-    assert_eq!(lines.len(), 3, "the acl link and the two container types: {lines:?}");
+    let lines: Vec<&str> = res
+        .headers()
+        .get_all(header::LINK)
+        .iter()
+        .map(|v| v.to_str().unwrap())
+        .collect();
+    assert_eq!(
+        lines.len(),
+        3,
+        "the acl link and the two container types: {lines:?}"
+    );
     for line in &lines {
-        assert_eq!(line.matches('<').count(), 1, "two links on one field line: {line}");
+        assert_eq!(
+            line.matches('<').count(),
+            1,
+            "two links on one field line: {line}"
+        );
     }
 }
 
@@ -419,8 +642,10 @@ async fn head_on_a_container_advertises_the_same_type() {
 #[tokio::test]
 async fn a_resource_advertises_no_container_type() {
     let f = fixture().await;
-    f.put_turtle("/notes/a", "<#it> <http://schema.org/name> \"a\" .").await;
-    f.put_blob("/notes/b.bin", "application/octet-stream", b"\x00\x01bytes").await;
+    f.put_turtle("/notes/a", "<#it> <http://schema.org/name> \"a\" .")
+        .await;
+    f.put_blob("/notes/b.bin", "application/octet-stream", b"\x00\x01bytes")
+        .await;
 
     for path in ["/notes/a", "/notes/b.bin"] {
         let get = f.owner_request("GET", path).body(Body::empty()).unwrap();

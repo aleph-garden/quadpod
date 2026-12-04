@@ -59,7 +59,11 @@ impl Setup {
     /// holds no credential, closed otherwise. An open setup logs its URL,
     /// `<base>.account/setup?token=…`, once at `WARN`, so a default-level
     /// subscriber shows it. `base` is the pod's base URI, ending in `/`.
-    pub async fn at_start(store: &dyn SparqlStore, base: &str, now: SystemTime) -> Result<Self, AccountError> {
+    pub async fn at_start(
+        store: &dyn SparqlStore,
+        base: &str,
+        now: SystemTime,
+    ) -> Result<Self, AccountError> {
         if super::has_credential(store).await? {
             return Ok(Self::closed());
         }
@@ -73,12 +77,16 @@ impl Setup {
 
     /// A setup that accepts nothing.
     pub fn closed() -> Self {
-        Self { state: tokio::sync::Mutex::new(State::Closed) }
+        Self {
+            state: tokio::sync::Mutex::new(State::Closed),
+        }
     }
 
     /// A setup that accepts `token` until `expires`.
     pub(crate) fn open(token: String, expires: SystemTime) -> Self {
-        Self { state: tokio::sync::Mutex::new(State::Open { token, expires }) }
+        Self {
+            state: tokio::sync::Mutex::new(State::Open { token, expires }),
+        }
     }
 
     /// Whether this setup still holds a token, expired or not.
@@ -89,7 +97,11 @@ impl Setup {
     /// Whether `presented` is this start's setup token and still valid at
     /// `now`. The comparison takes the same time for every presented value of
     /// the token's length.
-    pub async fn check(&self, presented: Option<&str>, now: SystemTime) -> Result<(), SetupRefusal> {
+    pub async fn check(
+        &self,
+        presented: Option<&str>,
+        now: SystemTime,
+    ) -> Result<(), SetupRefusal> {
         Self::valid(&*self.state.lock().await, presented, now)
     }
 

@@ -159,9 +159,9 @@ impl KeySet {
             .keys
             .iter()
             .map(|k| {
-                let mut public = k.to_public_key().expect(
-                    "load_or_generate refuses any key to_public_key cannot derive from",
-                );
+                let mut public = k
+                    .to_public_key()
+                    .expect("load_or_generate refuses any key to_public_key cannot derive from");
                 if let Some(kid) = k.key_id() {
                     public.set_key_id(kid);
                 }
@@ -218,7 +218,9 @@ impl KeySet {
                 Some("RS256") => Box::new(josekit::jws::RS256.verifier_from_jwk(&public).ok()?),
                 _ => Box::new(josekit::jws::ES256.verifier_from_jwk(&public).ok()?),
             };
-            josekit::jwt::decode_with_verifier(token, &*verifier).ok().map(|(payload, _)| payload)
+            josekit::jwt::decode_with_verifier(token, &*verifier)
+                .ok()
+                .map(|(payload, _)| payload)
         })
     }
 }
@@ -427,7 +429,10 @@ mod tests {
     #[test]
     fn a_key_with_no_alg_is_advertised_under_the_one_it_signs_with() {
         let jwk = josekit::jwk::Jwk::generate_ec_key(josekit::jwk::alg::ec::EcCurve::P256).unwrap();
-        assert!(jwk.algorithm().is_none(), "the key under test declares no alg");
+        assert!(
+            jwk.algorithm().is_none(),
+            "the key under test declares no alg"
+        );
         let p = temp_path();
         std::fs::write(&p, serde_json::json!({ "keys": [jwk] }).to_string()).unwrap();
         let set = KeySet::load_or_generate(&p).expect("loads and can sign");
@@ -458,7 +463,10 @@ mod tests {
             "kid": "2011-04-29",
         });
         let jwk = josekit::jwk::Jwk::from_map(key.as_object().unwrap().clone()).unwrap();
-        assert_eq!(thumbprint(&jwk), "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs");
+        assert_eq!(
+            thumbprint(&jwk),
+            "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
+        );
     }
 
     /// An RSA key with no `alg` falls to the `ES256` arm of `signer_for`,

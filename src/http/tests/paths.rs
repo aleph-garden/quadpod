@@ -7,9 +7,17 @@ use super::fixture::*;
 async fn an_over_long_path_segment_is_a_414() {
     let f = fixture().await;
     let long = "a".repeat(300);
-    let res = f.app.clone().oneshot(f.owner_request("PUT", &format!("/{long}"))
-        .header(header::CONTENT_TYPE, "text/plain")
-        .body(Body::from("x")).unwrap()).await.unwrap();
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("PUT", &format!("/{long}"))
+                .header(header::CONTENT_TYPE, "text/plain")
+                .body(Body::from("x"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::URI_TOO_LONG);
 }
 
@@ -22,9 +30,13 @@ async fn an_over_long_path_segment_is_a_414() {
 #[tokio::test]
 async fn a_multi_byte_iri_in_the_body_does_not_abort_the_connection() {
     let f = fixture().await;
-    let put = f.owner_request("PUT", "/foo")
+    let put = f
+        .owner_request("PUT", "/foo")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<urn:quadpodé:x> <http://schema.org/name> \"x\" .")).unwrap();
+        .body(Body::from(
+            "<urn:quadpodé:x> <http://schema.org/name> \"x\" .",
+        ))
+        .unwrap();
     let res = f.app.oneshot(put).await.unwrap();
     assert_eq!(res.status(), StatusCode::CREATED);
 }
@@ -32,7 +44,10 @@ async fn a_multi_byte_iri_in_the_body_does_not_abort_the_connection() {
 #[tokio::test]
 async fn iri_breaking_path_is_400() {
     let f = fixture().await;
-    let get = f.owner_request("GET", "/foo%3E%20bar").body(Body::empty()).unwrap();
+    let get = f
+        .owner_request("GET", "/foo%3E%20bar")
+        .body(Body::empty())
+        .unwrap();
     let res = f.app.oneshot(get).await.unwrap();
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 }
@@ -40,10 +55,15 @@ async fn iri_breaking_path_is_400() {
 #[tokio::test]
 async fn put_iri_breaking_path_is_400() {
     let f = fixture().await;
-    let req = f.owner_request("PUT", "/foo%3E%20bar")
+    let req = f
+        .owner_request("PUT", "/foo%3E%20bar")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap();
-    assert_eq!(f.app.oneshot(req).await.unwrap().status(), StatusCode::BAD_REQUEST);
+        .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+        .unwrap();
+    assert_eq!(
+        f.app.oneshot(req).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
 }
 
 // Each shape here is one `dpop-verifier::normalize_htu` would silently
@@ -66,9 +86,11 @@ async fn paths_normalization_would_alias_are_400() {
             StatusCode::BAD_REQUEST,
             "GET {path} should be refused as not normalization-stable"
         );
-        let put = f.owner_request("PUT", path)
+        let put = f
+            .owner_request("PUT", path)
             .header(header::CONTENT_TYPE, "text/turtle")
-            .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap();
+            .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+            .unwrap();
         assert_eq!(
             f.app.clone().oneshot(put).await.unwrap().status(),
             StatusCode::BAD_REQUEST,
@@ -87,8 +109,14 @@ async fn paths_normalization_would_alias_are_400() {
 #[tokio::test]
 async fn hash_in_the_decoded_path_is_400_not_401() {
     let f = fixture().await;
-    let req = f.owner_request("GET", "/a%23b").body(Body::empty()).unwrap();
-    assert_eq!(f.app.oneshot(req).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    let req = f
+        .owner_request("GET", "/a%23b")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        f.app.oneshot(req).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
 }
 
 // This pins the property `HTU_DECODE_FAILURE_SENTINEL` used to guarantee
@@ -103,8 +131,14 @@ async fn hash_in_the_decoded_path_is_400_not_401() {
 #[tokio::test]
 async fn an_undecodable_path_is_400_even_when_authenticated() {
     let f = fixture().await;
-    let req = f.owner_request("GET", "/%ff%fe").body(Body::empty()).unwrap();
-    assert_eq!(f.app.oneshot(req).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    let req = f
+        .owner_request("GET", "/%ff%fe")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        f.app.oneshot(req).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
 }
 
 // The trailing slash is not a segment normalization would remove (it is
@@ -113,12 +147,20 @@ async fn an_undecodable_path_is_400_even_when_authenticated() {
 #[tokio::test]
 async fn trailing_slash_container_still_resolves() {
     let f = fixture().await;
-    let put = f.owner_request("PUT", "/box/")
+    let put = f
+        .owner_request("PUT", "/box/")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("")).unwrap();
-    assert_eq!(f.app.clone().oneshot(put).await.unwrap().status(), StatusCode::CREATED);
-    let get = f.owner_request("GET", "/box/")
-        .header(header::ACCEPT, "text/turtle").body(Body::empty()).unwrap();
+        .body(Body::from(""))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put).await.unwrap().status(),
+        StatusCode::CREATED
+    );
+    let get = f
+        .owner_request("GET", "/box/")
+        .header(header::ACCEPT, "text/turtle")
+        .body(Body::empty())
+        .unwrap();
     let res = f.app.oneshot(get).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     assert!(body_string(res).await.contains("ldp#BasicContainer"));
@@ -147,7 +189,9 @@ async fn trailing_slash_container_still_resolves() {
 #[tokio::test]
 async fn a_proof_for_a_resource_cannot_write_its_container_counterpart() {
     let f = fixture().await;
-    let at = f.idp.mint_access_token(OWNER, &f.client.jkt(), now_unix() + 3600);
+    let at = f
+        .idp
+        .mint_access_token(OWNER, &f.client.jkt(), now_unix() + 3600);
     let proof = f.client.mint_dpop(
         "https://pod.toph.so/foo",
         "PUT",
@@ -162,7 +206,10 @@ async fn a_proof_for_a_resource_cannot_write_its_container_counterpart() {
         .header("dpop", proof)
         .body(Body::from(""))
         .unwrap();
-    assert_eq!(f.app.oneshot(req).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        f.app.oneshot(req).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
 }
 
 // The same re-targeting, through a percent-escape instead of a trailing
@@ -175,7 +222,9 @@ async fn a_proof_for_a_resource_cannot_write_its_container_counterpart() {
 #[tokio::test]
 async fn a_proof_for_one_acl_cannot_be_redirected_by_a_double_escape() {
     let f = fixture().await;
-    let at = f.idp.mint_access_token(OWNER, &f.client.jkt(), now_unix() + 3600);
+    let at = f
+        .idp
+        .mint_access_token(OWNER, &f.client.jkt(), now_unix() + 3600);
     let proof = f.client.mint_dpop(
         "https://pod.toph.so/.aux/a%41.acl",
         "PUT",
@@ -193,7 +242,10 @@ async fn a_proof_for_one_acl_cannot_be_redirected_by_a_double_escape() {
              <http://www.w3.org/ns/auth/acl#accessTo> <https://pod.toph.so/aA> .",
         ))
         .unwrap();
-    assert_eq!(f.app.oneshot(req).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        f.app.oneshot(req).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
 }
 
 // The other half: a client that signs the wire form it requests
@@ -203,14 +255,19 @@ async fn a_proof_for_one_acl_cannot_be_redirected_by_a_double_escape() {
 #[tokio::test]
 async fn a_percent_encoded_path_authenticates_for_its_own_request() {
     let f = fixture().await;
-    let put = f.owner_request("PUT", "/a%41")
+    let put = f
+        .owner_request("PUT", "/a%41")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"Toph\" .")).unwrap();
+        .body(Body::from("<#it> <http://schema.org/name> \"Toph\" ."))
+        .unwrap();
     let res = f.app.clone().oneshot(put).await.unwrap();
     assert_eq!(res.status(), StatusCode::CREATED);
     // The handler decoded the path, so the resource is `/aA`, the `htu`
     // being the wire form changed the credential check, not the storage.
-    assert_eq!(res.headers().get(header::LOCATION).unwrap(), "https://pod.toph.so/aA");
+    assert_eq!(
+        res.headers().get(header::LOCATION).unwrap(),
+        "https://pod.toph.so/aA"
+    );
 
     let get = f.owner_request("GET", "/aA").body(Body::empty()).unwrap();
     let res = f.app.oneshot(get).await.unwrap();
@@ -225,20 +282,38 @@ async fn a_percent_encoded_path_authenticates_for_its_own_request() {
 async fn the_reserved_namespace_is_not_storage() {
     let f = fixture().await;
     for path in ["/.aux", "/.aux/", "/.aux/bogus/x"] {
-        let put = f.owner_request("PUT", path).header(header::CONTENT_TYPE, "text/turtle")
-            .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap();
-        assert_eq!(f.app.clone().oneshot(put).await.unwrap().status(),
-            StatusCode::NOT_FOUND, "PUT {path} must not be storage");
+        let put = f
+            .owner_request("PUT", path)
+            .header(header::CONTENT_TYPE, "text/turtle")
+            .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+            .unwrap();
+        assert_eq!(
+            f.app.clone().oneshot(put).await.unwrap().status(),
+            StatusCode::NOT_FOUND,
+            "PUT {path} must not be storage"
+        );
         let get = f.owner_request("GET", path).body(Body::empty()).unwrap();
-        assert_eq!(f.app.clone().oneshot(get).await.unwrap().status(),
-            StatusCode::NOT_FOUND, "GET {path}");
+        assert_eq!(
+            f.app.clone().oneshot(get).await.unwrap().status(),
+            StatusCode::NOT_FOUND,
+            "GET {path}"
+        );
         let del = f.owner_request("DELETE", path).body(Body::empty()).unwrap();
-        assert_eq!(f.app.clone().oneshot(del).await.unwrap().status(),
-            StatusCode::NOT_FOUND, "DELETE {path}");
+        assert_eq!(
+            f.app.clone().oneshot(del).await.unwrap().status(),
+            StatusCode::NOT_FOUND,
+            "DELETE {path}"
+        );
     }
     // ...while a name that merely starts with the reserved one is the
     // user's, like any other.
-    let put = f.owner_request("PUT", "/.auxiliary").header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap();
-    assert_eq!(f.app.oneshot(put).await.unwrap().status(), StatusCode::CREATED);
+    let put = f
+        .owner_request("PUT", "/.auxiliary")
+        .header(header::CONTENT_TYPE, "text/turtle")
+        .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+        .unwrap();
+    assert_eq!(
+        f.app.oneshot(put).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 }

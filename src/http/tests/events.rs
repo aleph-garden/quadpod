@@ -9,14 +9,19 @@ use super::fixture::*;
 /// finishes rather than into a red test.
 async fn next_event(rx: &mut crate::notify::Receiver) -> crate::notify::Event {
     timeout(Duration::from_secs(5), rx.recv())
-        .await.expect("expected an event on this topic, none arrived within 5s").unwrap()
+        .await
+        .expect("expected an event on this topic, none arrived within 5s")
+        .unwrap()
 }
 
 /// That a topic stays silent. The write is over before this is called, so
 /// anything the topic was going to hear is already buffered: this waits on
 /// a silence that has already been decided, not on one still being made.
 async fn stays_silent(rx: &mut crate::notify::Receiver, why: &str) {
-    assert!(timeout(Duration::from_millis(50), rx.recv()).await.is_err(), "{why}");
+    assert!(
+        timeout(Duration::from_millis(50), rx.recv()).await.is_err(),
+        "{why}"
+    );
 }
 
 /// A create is reported on the resource's own channel, and on its parent's
@@ -27,16 +32,24 @@ async fn a_put_that_creates_emits_create_on_the_target_and_add_on_the_parent() {
     // `/c/` is made to exist first, so this write's only containment
     // change there is the `Add`; the container's own `Create` is the
     // subject of the next test.
-    f.put_turtle("/c/other", "<#it> <http://schema.org/name> \"y\" .").await;
+    f.put_turtle("/c/other", "<#it> <http://schema.org/name> \"y\" .")
+        .await;
     let target = f.space.resolve("/c/notes").unwrap();
     let parent = f.space.resolve("/c/").unwrap();
     let mut on_target = f.events.subscribe(crate::notify::Topic::from(&target));
     let mut on_parent = f.events.subscribe(crate::notify::Topic::from(&parent));
 
-    let res = f.app.clone().oneshot(f.owner_request("PUT", "/c/notes")
-        .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap())
-        .await.unwrap();
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("PUT", "/c/notes")
+                .header(header::CONTENT_TYPE, "text/turtle")
+                .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::CREATED);
 
     let e = next_event(&mut on_target).await;
@@ -47,19 +60,39 @@ async fn a_put_that_creates_emits_create_on_the_target_and_add_on_the_parent() {
 
     let p = next_event(&mut on_parent).await;
     assert_eq!(p.activity, crate::notify::Activity::Add);
-    assert_eq!(p.object, target.graph_iri(), "the object of an Add is the child");
+    assert_eq!(
+        p.object,
+        target.graph_iri(),
+        "the object of an Add is the child"
+    );
     assert_eq!(p.target.as_deref(), Some(parent.graph_iri()));
     // Independent of `state_of`: a GET on the container itself, at the
     // same media type and version §5.1 fixes, is the validator the pod
     // would hand a client for the same state. Catches an Add reporting
     // back the child's state instead of the topic's, the one place the
     // "state describes the topic, not the object" rule can break.
-    let container_etag = f.app.clone().oneshot(f.owner_request("GET", "/c/")
-        .header(header::ACCEPT, "application/n-quads")
-        .body(Body::empty()).unwrap()).await.unwrap()
-        .headers().get(header::ETAG).unwrap().to_str().unwrap().to_owned();
-    assert_eq!(p.state.as_deref(), Some(container_etag.as_str()),
-        "the Add's state must be the container's own validator, not the child's");
+    let container_etag = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("GET", "/c/")
+                .header(header::ACCEPT, "application/n-quads")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .headers()
+        .get(header::ETAG)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        p.state.as_deref(),
+        Some(container_etag.as_str()),
+        "the Add's state must be the container's own validator, not the child's"
+    );
 }
 
 /// `/c/` did not exist either, so the same write created it, and a
@@ -71,11 +104,15 @@ async fn a_put_that_materializes_a_container_emits_its_create_too() {
     let parent = f.space.resolve("/c/").unwrap();
     let mut on_parent = f.events.subscribe(crate::notify::Topic::from(&parent));
 
-    f.put_turtle("/c/notes", "<#it> <http://schema.org/name> \"x\" .").await;
+    f.put_turtle("/c/notes", "<#it> <http://schema.org/name> \"x\" .")
+        .await;
 
     let first = next_event(&mut on_parent).await;
-    assert_eq!(first.activity, crate::notify::Activity::Create,
-        "the container came into existence, which the Add alone does not say");
+    assert_eq!(
+        first.activity,
+        crate::notify::Activity::Create,
+        "the container came into existence, which the Add alone does not say"
+    );
     assert_eq!(first.object, parent.graph_iri());
     assert_eq!(first.target, None);
     let second = next_event(&mut on_parent).await;
@@ -93,18 +130,28 @@ async fn a_put_that_creates_a_container_emits_exactly_one_create_on_its_own_topi
     let target = f.space.resolve("/fresh/").unwrap();
     let mut on_target = f.events.subscribe(crate::notify::Topic::from(&target));
 
-    let res = f.app.clone().oneshot(f.owner_request("PUT", "/fresh/")
-        .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("")).unwrap())
-        .await.unwrap();
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("PUT", "/fresh/")
+                .header(header::CONTENT_TYPE, "text/turtle")
+                .body(Body::from(""))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::CREATED);
 
     let e = next_event(&mut on_target).await;
     assert_eq!(e.activity, crate::notify::Activity::Create);
     assert_eq!(e.object, target.graph_iri());
     assert_eq!(e.target, None);
-    stays_silent(&mut on_target,
-        "the container's own topic must hear one Create, not a second one for the same target").await;
+    stays_silent(
+        &mut on_target,
+        "the container's own topic must hear one Create, not a second one for the same target",
+    )
+    .await;
 }
 
 /// An overwrite changes no containment, so the parent hears nothing at all.
@@ -112,17 +159,37 @@ async fn a_put_that_creates_a_container_emits_exactly_one_create_on_its_own_topi
 async fn a_put_that_overwrites_emits_update_and_nothing_on_the_parent() {
     let f = fixture().await;
     let target = f.space.resolve("/c/notes").unwrap();
-    let put = |body: &'static str| f.owner_request("PUT", "/c/notes")
-        .header(header::CONTENT_TYPE, "text/turtle").body(Body::from(body)).unwrap();
-    f.app.clone().oneshot(put("<#it> <http://schema.org/name> \"one\" .")).await.unwrap();
+    let put = |body: &'static str| {
+        f.owner_request("PUT", "/c/notes")
+            .header(header::CONTENT_TYPE, "text/turtle")
+            .body(Body::from(body))
+            .unwrap()
+    };
+    f.app
+        .clone()
+        .oneshot(put("<#it> <http://schema.org/name> \"one\" ."))
+        .await
+        .unwrap();
 
     let mut on_target = f.events.subscribe(crate::notify::Topic::from(&target));
-    let mut on_parent = f.events.subscribe(
-        crate::notify::Topic::from(&f.space.resolve("/c/").unwrap()));
-    f.app.clone().oneshot(put("<#it> <http://schema.org/name> \"two\" .")).await.unwrap();
+    let mut on_parent = f
+        .events
+        .subscribe(crate::notify::Topic::from(&f.space.resolve("/c/").unwrap()));
+    f.app
+        .clone()
+        .oneshot(put("<#it> <http://schema.org/name> \"two\" ."))
+        .await
+        .unwrap();
 
-    assert_eq!(next_event(&mut on_target).await.activity, crate::notify::Activity::Update);
-    stays_silent(&mut on_parent, "containment did not change, so the parent is silent").await;
+    assert_eq!(
+        next_event(&mut on_target).await.activity,
+        crate::notify::Activity::Update
+    );
+    stays_silent(
+        &mut on_parent,
+        "containment did not change, so the parent is silent",
+    )
+    .await;
 }
 
 /// The blob arm's early return carries `existence` and `materialized` out
@@ -134,17 +201,27 @@ async fn a_binary_put_emits() {
     let target = f.space.resolve("/c/photo.png").unwrap();
     let mut on_target = f.events.subscribe(crate::notify::Topic::from(&target));
 
-    let res = f.app.clone().oneshot(f.owner_request("PUT", "/c/photo.png")
-        .header(header::CONTENT_TYPE, "image/png")
-        .body(Body::from(&b"\x89PNG\r\n\x1a\n"[..])).unwrap())
-        .await.unwrap();
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("PUT", "/c/photo.png")
+                .header(header::CONTENT_TYPE, "image/png")
+                .body(Body::from(&b"\x89PNG\r\n\x1a\n"[..]))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::CREATED);
 
     let e = next_event(&mut on_target).await;
     assert_eq!(e.activity, crate::notify::Activity::Create);
     assert_eq!(e.object, target.graph_iri());
     assert_eq!(e.target, None);
-    assert_eq!(e.state.as_deref(), Some(blob_etag(b"\x89PNG\r\n\x1a\n").as_str()));
+    assert_eq!(
+        e.state.as_deref(),
+        Some(blob_etag(b"\x89PNG\r\n\x1a\n").as_str())
+    );
 }
 
 /// And the containment half of the same early return: the blob path walks
@@ -155,15 +232,25 @@ async fn a_binary_put_emits_the_add_on_its_parent() {
     let parent = f.space.resolve("/c/").unwrap();
     let mut on_parent = f.events.subscribe(crate::notify::Topic::from(&parent));
 
-    f.put_blob("/c/photo.png", "image/png", b"\x89PNG\r\n\x1a\n").await;
+    f.put_blob("/c/photo.png", "image/png", b"\x89PNG\r\n\x1a\n")
+        .await;
 
     // `/c/` is created by this same write, so its own `Create` comes first;
     // the `Add` is the fact under test.
-    assert_eq!(next_event(&mut on_parent).await.activity, crate::notify::Activity::Create);
+    assert_eq!(
+        next_event(&mut on_parent).await.activity,
+        crate::notify::Activity::Create
+    );
     let add = next_event(&mut on_parent).await;
-    assert_eq!(add.activity, crate::notify::Activity::Add,
-        "the blob path must report the containment it added");
-    assert_eq!(add.object, f.space.resolve("/c/photo.png").unwrap().graph_iri());
+    assert_eq!(
+        add.activity,
+        crate::notify::Activity::Add,
+        "the blob path must report the containment it added"
+    );
+    assert_eq!(
+        add.object,
+        f.space.resolve("/c/photo.png").unwrap().graph_iri()
+    );
     assert_eq!(add.target.as_deref(), Some(parent.graph_iri()));
 }
 
@@ -185,37 +272,80 @@ async fn a_refused_put_emits_nothing() {
 
     let target = f.space.resolve("/c/notes").unwrap();
     let mut on_target = f.events.subscribe(crate::notify::Topic::from(&target));
-    let mut on_parent = f.events.subscribe(
-        crate::notify::Topic::from(&f.space.resolve("/c/").unwrap()));
+    let mut on_parent = f
+        .events
+        .subscribe(crate::notify::Topic::from(&f.space.resolve("/c/").unwrap()));
 
-    let res = f.app.clone().oneshot(f.owner_request("PUT", "/c/notes")
-        .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("this is not turtle {{{")).unwrap()).await.unwrap();
-    assert!(!res.status().is_success(), "the fixture's premise: {}", res.status());
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("PUT", "/c/notes")
+                .header(header::CONTENT_TYPE, "text/turtle")
+                .body(Body::from("this is not turtle {{{"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        !res.status().is_success(),
+        "the fixture's premise: {}",
+        res.status()
+    );
     stays_silent(&mut on_target, "a refused write is not a change").await;
-    stays_silent(&mut on_parent, "a refused write materialized nothing to report either").await;
+    stays_silent(
+        &mut on_parent,
+        "a refused write materialized nothing to report either",
+    )
+    .await;
 
     let child = f.space.resolve("/d/photo.png").unwrap();
     let container = f.space.resolve("/d/").unwrap();
     let mut on_child = f.events.subscribe(crate::notify::Topic::from(&child));
     let mut on_container = f.events.subscribe(crate::notify::Topic::from(&container));
 
-    let res = f.app.clone().oneshot(f.owner_request("PUT", "/d/photo.png")
-        .header(header::CONTENT_TYPE, "image/png")
-        .body(Body::from(&b"\x89PNG\r\n\x1a\n"[..])).unwrap()).await.unwrap();
-    assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR, "the fixture's premise");
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("PUT", "/d/photo.png")
+                .header(header::CONTENT_TYPE, "image/png")
+                .body(Body::from(&b"\x89PNG\r\n\x1a\n"[..]))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        res.status(),
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "the fixture's premise"
+    );
 
     // `/d/` was materialized: `Guard::materialize` commits its
     // container and containment writes to the real store before
     // `put_blob` ever runs, so the 500 above leaves it behind.
-    let d = f.app.clone().oneshot(f.owner_request("GET", "/d/")
-        .body(Body::empty()).unwrap()).await.unwrap();
-    assert_eq!(d.status(), StatusCode::OK,
-        "materialize must have created /d/ before put_blob failed");
+    let d = f
+        .app
+        .clone()
+        .oneshot(f.owner_request("GET", "/d/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        d.status(),
+        StatusCode::OK,
+        "materialize must have created /d/ before put_blob failed"
+    );
 
-    stays_silent(&mut on_child, "no bytes were stored, so no child was created").await;
-    stays_silent(&mut on_container,
-        "the container was materialized, but the write still failed").await;
+    stays_silent(
+        &mut on_child,
+        "no bytes were stored, so no child was created",
+    )
+    .await;
+    stays_silent(
+        &mut on_container,
+        "the container was materialized, but the write still failed",
+    )
+    .await;
 }
 
 /// The allocated child is always new, so `POST` is always a `Create`, and
@@ -226,7 +356,8 @@ async fn a_refused_put_emits_nothing() {
 #[tokio::test]
 async fn a_post_emits_create_on_the_child_and_add_on_the_container() {
     let f = fixture().await;
-    f.put_turtle("/c/other", "<#it> <http://schema.org/name> \"y\" .").await;
+    f.put_turtle("/c/other", "<#it> <http://schema.org/name> \"y\" .")
+        .await;
     let container = f.space.resolve("/c/").unwrap();
     let child = f.space.resolve("/c/child").unwrap();
     let mut on_container = f.events.subscribe(crate::notify::Topic::from(&container));
@@ -236,35 +367,68 @@ async fn a_post_emits_create_on_the_child_and_add_on_the_container() {
     // container's channel, so the child's own `Create` is checked too.
     let mut on_child = f.events.subscribe(crate::notify::Topic::from(&child));
 
-    let res = f.app.clone().oneshot(f.owner_request("POST", "/c/")
-        .header(header::CONTENT_TYPE, "text/turtle")
-        .header("slug", "child")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap())
-        .await.unwrap();
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("POST", "/c/")
+                .header(header::CONTENT_TYPE, "text/turtle")
+                .header("slug", "child")
+                .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::CREATED);
     let location = res.headers()[header::LOCATION].to_str().unwrap().to_owned();
-    assert_eq!(location, child.graph_iri(), "the fixture's premise: no slug collision");
+    assert_eq!(
+        location,
+        child.graph_iri(),
+        "the fixture's premise: no slug collision"
+    );
 
     let created = next_event(&mut on_child).await;
     assert_eq!(created.activity, crate::notify::Activity::Create);
     assert_eq!(created.object, child.graph_iri());
     assert_eq!(created.target, None);
-    assert!(created.state.is_some(), "a create reports the state it produced");
+    assert!(
+        created.state.is_some(),
+        "a create reports the state it produced"
+    );
 
     let e = next_event(&mut on_container).await;
     assert_eq!(e.activity, crate::notify::Activity::Add);
-    assert_eq!(e.object, location, "the object of an Add is the allocated child");
+    assert_eq!(
+        e.object, location,
+        "the object of an Add is the allocated child"
+    );
     assert_eq!(e.target.as_deref(), Some(container.graph_iri()));
     // Independent of `state_of`: a GET on the container itself, at the
     // same media type and version §5.1 fixes, is the validator the pod
     // would hand a client for the same state. Catches an Add reporting
     // back the child's state instead of the topic's.
-    let container_etag = f.app.clone().oneshot(f.owner_request("GET", "/c/")
-        .header(header::ACCEPT, "application/n-quads")
-        .body(Body::empty()).unwrap()).await.unwrap()
-        .headers().get(header::ETAG).unwrap().to_str().unwrap().to_owned();
-    assert_eq!(e.state.as_deref(), Some(container_etag.as_str()),
-        "the Add's state must be the container's own validator, not the child's");
+    let container_etag = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("GET", "/c/")
+                .header(header::ACCEPT, "application/n-quads")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .headers()
+        .get(header::ETAG)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        e.state.as_deref(),
+        Some(container_etag.as_str()),
+        "the Add's state must be the container's own validator, not the child's"
+    );
 }
 
 /// Every other refusal in `post_impl` returns before the tail, so a
@@ -284,14 +448,29 @@ async fn a_post_whose_write_fails_emits_nothing() {
     let mut on_container = f.events.subscribe(crate::notify::Topic::from(&container));
     let mut on_child = f.events.subscribe(crate::notify::Topic::from(&child));
 
-    let res = f.app.clone().oneshot(f.owner_request("POST", "/c/")
-        .header(header::CONTENT_TYPE, "image/png")
-        .header("slug", "photo.png")
-        .body(Body::from(&b"\x89PNG\r\n\x1a\n"[..])).unwrap())
-        .await.unwrap();
-    assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR, "the fixture's premise");
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("POST", "/c/")
+                .header(header::CONTENT_TYPE, "image/png")
+                .header("slug", "photo.png")
+                .body(Body::from(&b"\x89PNG\r\n\x1a\n"[..]))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        res.status(),
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "the fixture's premise"
+    );
 
-    stays_silent(&mut on_child, "no bytes were stored, so no child was created").await;
+    stays_silent(
+        &mut on_child,
+        "no bytes were stored, so no child was created",
+    )
+    .await;
     stays_silent(&mut on_container, "and nothing is there for an Add to name").await;
 }
 
@@ -300,16 +479,25 @@ async fn a_post_whose_write_fails_emits_nothing() {
 async fn a_patch_on_an_existing_resource_emits_update() {
     let f = fixture().await;
     let target = f.space.resolve("/c/notes").unwrap();
-    f.put_turtle("/c/notes", "<#it> <http://schema.org/name> \"one\" .").await;
+    f.put_turtle("/c/notes", "<#it> <http://schema.org/name> \"one\" .")
+        .await;
 
     let mut on_target = f.events.subscribe(crate::notify::Topic::from(&target));
-    let res = f.app.clone().oneshot(f.owner_request("PATCH", "/c/notes")
-        .header(header::CONTENT_TYPE, "text/n3")
-        .body(Body::from(
-            "@prefix solid: <http://www.w3.org/ns/solid/terms#> .\n\
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("PATCH", "/c/notes")
+                .header(header::CONTENT_TYPE, "text/n3")
+                .body(Body::from(
+                    "@prefix solid: <http://www.w3.org/ns/solid/terms#> .\n\
              <> a solid:InsertDeletePatch ; solid:inserts \
-             { <#it> <http://schema.org/keywords> \"k\" . } .\n")).unwrap())
-        .await.unwrap();
+             { <#it> <http://schema.org/keywords> \"k\" . } .\n",
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::NO_CONTENT);
 
     let e = next_event(&mut on_target).await;
@@ -318,10 +506,23 @@ async fn a_patch_on_an_existing_resource_emits_update() {
     // §5.1 fixes is the validator the pod would hand a client for the
     // post-patch state. A bare `is_some()` would pass a read-back of the
     // wrong resource; this pins the exact value.
-    let etag = f.app.clone().oneshot(f.owner_request("GET", "/c/notes")
-        .header(header::ACCEPT, "application/n-quads")
-        .body(Body::empty()).unwrap()).await.unwrap()
-        .headers().get(header::ETAG).unwrap().to_str().unwrap().to_owned();
+    let etag = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("GET", "/c/notes")
+                .header(header::ACCEPT, "application/n-quads")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .headers()
+        .get(header::ETAG)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
     assert_eq!(e.state.as_deref(), Some(etag.as_str()));
 }
 
@@ -330,34 +531,66 @@ async fn a_patch_on_an_existing_resource_emits_update() {
 #[tokio::test]
 async fn a_patch_that_creates_emits_create_and_add() {
     let f = fixture().await;
-    f.put_turtle("/c/other", "<#it> <http://schema.org/name> \"y\" .").await;
+    f.put_turtle("/c/other", "<#it> <http://schema.org/name> \"y\" .")
+        .await;
     let target = f.space.resolve("/c/fresh").unwrap();
     let parent = f.space.resolve("/c/").unwrap();
     let mut on_target = f.events.subscribe(crate::notify::Topic::from(&target));
     let mut on_parent = f.events.subscribe(crate::notify::Topic::from(&parent));
 
-    let res = f.app.clone().oneshot(f.owner_request("PATCH", "/c/fresh")
-        .header(header::CONTENT_TYPE, "text/n3")
-        .body(Body::from(
-            "@prefix solid: <http://www.w3.org/ns/solid/terms#> .\n\
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("PATCH", "/c/fresh")
+                .header(header::CONTENT_TYPE, "text/n3")
+                .body(Body::from(
+                    "@prefix solid: <http://www.w3.org/ns/solid/terms#> .\n\
              <> a solid:InsertDeletePatch ; solid:inserts \
-             { <#it> <http://schema.org/name> \"x\" . } .\n")).unwrap())
-        .await.unwrap();
-    assert!(res.status().is_success(), "create-by-patch: {}", res.status());
+             { <#it> <http://schema.org/name> \"x\" . } .\n",
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        res.status().is_success(),
+        "create-by-patch: {}",
+        res.status()
+    );
 
-    assert_eq!(next_event(&mut on_target).await.activity, crate::notify::Activity::Create);
+    assert_eq!(
+        next_event(&mut on_target).await.activity,
+        crate::notify::Activity::Create
+    );
     let p = next_event(&mut on_parent).await;
     assert_eq!(p.activity, crate::notify::Activity::Add);
     assert_eq!(p.object, target.graph_iri());
     // Independent of `state_of`: a GET on the container itself, at the
     // same media type and version §5.1 fixes, is the validator the pod
     // would hand a client for the same state.
-    let container_etag = f.app.clone().oneshot(f.owner_request("GET", "/c/")
-        .header(header::ACCEPT, "application/n-quads")
-        .body(Body::empty()).unwrap()).await.unwrap()
-        .headers().get(header::ETAG).unwrap().to_str().unwrap().to_owned();
-    assert_eq!(p.state.as_deref(), Some(container_etag.as_str()),
-        "the Add's state must be the container's own validator, not the child's");
+    let container_etag = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("GET", "/c/")
+                .header(header::ACCEPT, "application/n-quads")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .headers()
+        .get(header::ETAG)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        p.state.as_deref(),
+        Some(container_etag.as_str()),
+        "the Add's state must be the container's own validator, not the child's"
+    );
 }
 
 /// §6.3: a `PUT` on an auxiliary reaches `put_impl`'s tail and emits, and
@@ -368,21 +601,28 @@ async fn a_patch_that_creates_emits_create_and_add() {
 #[tokio::test]
 async fn a_put_on_an_auxiliary_emits_create_then_update() {
     let f = fixture().await;
-    f.put_turtle("/c/notes", "<#it> <http://schema.org/name> \"one\" .").await;
+    f.put_turtle("/c/notes", "<#it> <http://schema.org/name> \"one\" .")
+        .await;
     let aux = f.space.resolve("/.aux/c/notes.acl").unwrap();
     let mut on_aux = f.events.subscribe(crate::notify::Topic::from(&aux));
-    let mut on_parent = f.events.subscribe(
-        crate::notify::Topic::from(&f.space.resolve("/c/").unwrap()));
+    let mut on_parent = f
+        .events
+        .subscribe(crate::notify::Topic::from(&f.space.resolve("/c/").unwrap()));
 
     // Control on every write, or the second `PUT` would be refused by the
     // policy the first one installed.
-    let acl = |title: &str| format!(
-        "<#owner> <http://www.w3.org/ns/auth/acl#agent> <{OWNER}> ; \
+    let acl = |title: &str| {
+        format!(
+            "<#owner> <http://www.w3.org/ns/auth/acl#agent> <{OWNER}> ; \
          <http://www.w3.org/ns/auth/acl#accessTo> <https://pod.toph.so/c/notes> ; \
          <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Control> ; \
          <http://purl.org/dc/terms/title> \"{title}\" ."
+        )
+    };
+    assert_eq!(
+        put_acl(&f, "/c/notes", &acl("first")).await.status(),
+        StatusCode::CREATED
     );
-    assert_eq!(put_acl(&f, "/c/notes", &acl("first")).await.status(), StatusCode::CREATED);
 
     let created = next_event(&mut on_aux).await;
     assert_eq!(created.activity, crate::notify::Activity::Create);
@@ -390,22 +630,45 @@ async fn a_put_on_an_auxiliary_emits_create_then_update() {
     assert_eq!(created.target, None);
 
     let second = put_acl(&f, "/c/notes", &acl("second")).await;
-    assert!(second.status().is_success(), "overwriting the acl: {}", second.status());
+    assert!(
+        second.status().is_success(),
+        "overwriting the acl: {}",
+        second.status()
+    );
 
     let updated = next_event(&mut on_aux).await;
-    assert_eq!(updated.activity, crate::notify::Activity::Update,
-        "the auxiliary was there, so the second write is not another Create");
+    assert_eq!(
+        updated.activity,
+        crate::notify::Activity::Update,
+        "the auxiliary was there, so the second write is not another Create"
+    );
     // Independent of `state_of`: a GET on the auxiliary itself, at the
     // media type and version §5.1 fixes, is the validator the pod would
     // hand a client for the same state.
-    let aux_etag = f.app.clone().oneshot(f.owner_request("GET", "/.aux/c/notes.acl")
-        .header(header::ACCEPT, "application/n-quads")
-        .body(Body::empty()).unwrap()).await.unwrap()
-        .headers().get(header::ETAG).unwrap().to_str().unwrap().to_owned();
+    let aux_etag = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("GET", "/.aux/c/notes.acl")
+                .header(header::ACCEPT, "application/n-quads")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .headers()
+        .get(header::ETAG)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
     assert_eq!(updated.state.as_deref(), Some(aux_etag.as_str()));
 
-    stays_silent(&mut on_parent,
-        "an auxiliary is never a container member, so containment did not change").await;
+    stays_silent(
+        &mut on_parent,
+        "an auxiliary is never a container member, so containment did not change",
+    )
+    .await;
 }
 
 /// Design §4.3: an auxiliary `PATCH` never creates (`aux::patch` refuses
@@ -415,22 +678,30 @@ async fn a_put_on_an_auxiliary_emits_create_then_update() {
 #[tokio::test]
 async fn a_patch_on_an_auxiliary_emits_update() {
     let f = fixture().await;
-    f.put_turtle("/c/notes", "<#it> <http://schema.org/name> \"one\" .").await;
+    f.put_turtle("/c/notes", "<#it> <http://schema.org/name> \"one\" .")
+        .await;
     let acl_body = format!(
         "<#owner> <http://www.w3.org/ns/auth/acl#agent> <{OWNER}> ; \
          <http://www.w3.org/ns/auth/acl#accessTo> <https://pod.toph.so/c/notes> ; \
          <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Control> ."
     );
-    assert_eq!(put_acl(&f, "/c/notes", &acl_body).await.status(), StatusCode::CREATED);
+    assert_eq!(
+        put_acl(&f, "/c/notes", &acl_body).await.status(),
+        StatusCode::CREATED
+    );
 
     let aux = f.space.resolve("/.aux/c/notes.acl").unwrap();
     let parent = f.space.resolve("/c/").unwrap();
     let mut on_aux = f.events.subscribe(crate::notify::Topic::from(&aux));
     let mut on_parent = f.events.subscribe(crate::notify::Topic::from(&parent));
 
-    let res = patch_n3(&f, "/.aux/c/notes.acl",
+    let res = patch_n3(
+        &f,
+        "/.aux/c/notes.acl",
         "<> a solid:InsertDeletePatch ; solid:inserts \
-         { <#owner> <http://purl.org/dc/terms/title> \"updated\" . } .\n").await;
+         { <#owner> <http://purl.org/dc/terms/title> \"updated\" . } .\n",
+    )
+    .await;
     assert_eq!(res.status(), StatusCode::NO_CONTENT);
 
     let e = next_event(&mut on_aux).await;
@@ -440,13 +711,29 @@ async fn a_patch_on_an_auxiliary_emits_update() {
     // Independent of `state_of`: a GET on the auxiliary itself, at the
     // same media type and version §5.1 fixes, is the validator the pod
     // would hand a client for the same state.
-    let aux_etag = f.app.clone().oneshot(f.owner_request("GET", "/.aux/c/notes.acl")
-        .header(header::ACCEPT, "application/n-quads")
-        .body(Body::empty()).unwrap()).await.unwrap()
-        .headers().get(header::ETAG).unwrap().to_str().unwrap().to_owned();
+    let aux_etag = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("GET", "/.aux/c/notes.acl")
+                .header(header::ACCEPT, "application/n-quads")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .headers()
+        .get(header::ETAG)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
     assert_eq!(e.state.as_deref(), Some(aux_etag.as_str()));
-    stays_silent(&mut on_parent,
-        "an auxiliary is never a container member, so containment did not change").await;
+    stays_silent(
+        &mut on_parent,
+        "an auxiliary is never a container member, so containment did not change",
+    )
+    .await;
 }
 
 /// Deleting `emit_patch`'s `!status.is_success()` guard would let this
@@ -454,14 +741,19 @@ async fn a_patch_on_an_auxiliary_emits_update() {
 #[tokio::test]
 async fn a_refused_patch_emits_nothing() {
     let f = fixture().await;
-    f.put_turtle("/c/notes", "<#it> <http://schema.org/name> \"one\" .").await;
+    f.put_turtle("/c/notes", "<#it> <http://schema.org/name> \"one\" .")
+        .await;
     let target = f.space.resolve("/c/notes").unwrap();
     let mut on_target = f.events.subscribe(crate::notify::Topic::from(&target));
 
     // `solid:deletes` names a triple that is not there, the simplest 409.
-    let res = patch_n3(&f, "/c/notes",
+    let res = patch_n3(
+        &f,
+        "/c/notes",
         "<> a solid:InsertDeletePatch ; solid:deletes \
-         { <#it> <http://schema.org/name> \"absent\" . } .\n").await;
+         { <#it> <http://schema.org/name> \"absent\" . } .\n",
+    )
+    .await;
     assert_eq!(res.status(), StatusCode::CONFLICT, "the fixture's premise");
     stays_silent(&mut on_target, "a refused patch is not a change").await;
 }
@@ -473,15 +765,29 @@ async fn a_delete_emits_delete_on_the_target_and_remove_on_the_parent() {
     let f = fixture().await;
     let target = f.space.resolve("/c/notes").unwrap();
     let parent = f.space.resolve("/c/").unwrap();
-    f.app.clone().oneshot(f.owner_request("PUT", "/c/notes")
-        .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap())
-        .await.unwrap();
+    f.app
+        .clone()
+        .oneshot(
+            f.owner_request("PUT", "/c/notes")
+                .header(header::CONTENT_TYPE, "text/turtle")
+                .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
 
     let mut on_target = f.events.subscribe(crate::notify::Topic::from(&target));
     let mut on_parent = f.events.subscribe(crate::notify::Topic::from(&parent));
-    let res = f.app.clone().oneshot(
-        f.owner_request("DELETE", "/c/notes").body(Body::empty()).unwrap()).await.unwrap();
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("DELETE", "/c/notes")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::NO_CONTENT);
 
     let e = next_event(&mut on_target).await;
@@ -496,12 +802,28 @@ async fn a_delete_emits_delete_on_the_target_and_remove_on_the_parent() {
     // same media type and version §5.1 fixes, is the validator the pod
     // would hand a client for the same state. Catches a Remove reporting
     // back the child's (nonexistent) state instead of the parent's.
-    let parent_etag = f.app.clone().oneshot(f.owner_request("GET", "/c/")
-        .header(header::ACCEPT, "application/n-quads")
-        .body(Body::empty()).unwrap()).await.unwrap()
-        .headers().get(header::ETAG).unwrap().to_str().unwrap().to_owned();
-    assert_eq!(p.state.as_deref(), Some(parent_etag.as_str()),
-        "the parent still exists and reports its new state");
+    let parent_etag = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("GET", "/c/")
+                .header(header::ACCEPT, "application/n-quads")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .headers()
+        .get(header::ETAG)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        p.state.as_deref(),
+        Some(parent_etag.as_str()),
+        "the parent still exists and reports its new state"
+    );
 }
 
 /// `aux::delete_subject` takes the ACL with the subject, and its own topic
@@ -509,24 +831,44 @@ async fn a_delete_emits_delete_on_the_target_and_remove_on_the_parent() {
 #[tokio::test]
 async fn deleting_a_subject_emits_delete_for_the_auxiliaries_it_cascades() {
     let f = fixture().await;
-    f.app.clone().oneshot(f.owner_request("PUT", "/c/notes")
-        .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap())
-        .await.unwrap();
-    f.app.clone().oneshot(f.owner_request("PUT", "/.aux/c/notes.acl")
-        .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(format!(
-            "<#o> <http://www.w3.org/ns/auth/acl#agent> <{OWNER}> ; \
+    f.app
+        .clone()
+        .oneshot(
+            f.owner_request("PUT", "/c/notes")
+                .header(header::CONTENT_TYPE, "text/turtle")
+                .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    f.app
+        .clone()
+        .oneshot(
+            f.owner_request("PUT", "/.aux/c/notes.acl")
+                .header(header::CONTENT_TYPE, "text/turtle")
+                .body(Body::from(format!(
+                    "<#o> <http://www.w3.org/ns/auth/acl#agent> <{OWNER}> ; \
              <http://www.w3.org/ns/auth/acl#accessTo> <https://pod.toph.so/c/notes> ; \
              <http://www.w3.org/ns/auth/acl#mode> \
              <http://www.w3.org/ns/auth/acl#Read>, <http://www.w3.org/ns/auth/acl#Write>, \
-             <http://www.w3.org/ns/auth/acl#Control> ."))).unwrap())
-        .await.unwrap();
+             <http://www.w3.org/ns/auth/acl#Control> ."
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
 
     let acl = f.space.resolve("/.aux/c/notes.acl").unwrap();
     let mut on_acl = f.events.subscribe(crate::notify::Topic::from(&acl));
-    f.app.clone().oneshot(
-        f.owner_request("DELETE", "/c/notes").body(Body::empty()).unwrap()).await.unwrap();
+    f.app
+        .clone()
+        .oneshot(
+            f.owner_request("DELETE", "/c/notes")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
 
     let e = next_event(&mut on_acl).await;
     assert_eq!(e.activity, crate::notify::Activity::Delete);
@@ -540,27 +882,48 @@ async fn deleting_a_subject_emits_delete_for_the_auxiliaries_it_cascades() {
 #[tokio::test]
 async fn deleting_an_auxiliary_emits_no_parent_event() {
     let f = fixture().await;
-    f.app.clone().oneshot(f.owner_request("PUT", "/c/notes")
-        .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap())
-        .await.unwrap();
-    f.app.clone().oneshot(f.owner_request("PUT", "/.aux/c/notes.acl")
-        .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(format!(
-            "<#o> <http://www.w3.org/ns/auth/acl#agent> <{OWNER}> ; \
+    f.app
+        .clone()
+        .oneshot(
+            f.owner_request("PUT", "/c/notes")
+                .header(header::CONTENT_TYPE, "text/turtle")
+                .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    f.app
+        .clone()
+        .oneshot(
+            f.owner_request("PUT", "/.aux/c/notes.acl")
+                .header(header::CONTENT_TYPE, "text/turtle")
+                .body(Body::from(format!(
+                    "<#o> <http://www.w3.org/ns/auth/acl#agent> <{OWNER}> ; \
              <http://www.w3.org/ns/auth/acl#accessTo> <https://pod.toph.so/c/notes> ; \
              <http://www.w3.org/ns/auth/acl#mode> \
              <http://www.w3.org/ns/auth/acl#Read>, <http://www.w3.org/ns/auth/acl#Write>, \
-             <http://www.w3.org/ns/auth/acl#Control> ."))).unwrap())
-        .await.unwrap();
+             <http://www.w3.org/ns/auth/acl#Control> ."
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
 
     let acl = f.space.resolve("/.aux/c/notes.acl").unwrap();
-    let mut on_parent = f.events.subscribe(
-        crate::notify::Topic::from(&f.space.resolve("/c/").unwrap()));
+    let mut on_parent = f
+        .events
+        .subscribe(crate::notify::Topic::from(&f.space.resolve("/c/").unwrap()));
     let mut on_acl = f.events.subscribe(crate::notify::Topic::from(&acl));
-    let res = f.app.clone().oneshot(
-        f.owner_request("DELETE", "/.aux/c/notes.acl").body(Body::empty()).unwrap())
-        .await.unwrap();
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("DELETE", "/.aux/c/notes.acl")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::NO_CONTENT);
 
     let e = next_event(&mut on_acl).await;
@@ -568,10 +931,17 @@ async fn deleting_an_auxiliary_emits_no_parent_event() {
     assert_eq!(e.object, acl.graph_iri());
     assert_eq!(e.target, None);
     assert_eq!(e.state, None);
-    stays_silent(&mut on_acl, "the aux arm reaches the tail's one emit, not two").await;
+    stays_silent(
+        &mut on_acl,
+        "the aux arm reaches the tail's one emit, not two",
+    )
+    .await;
 
-    stays_silent(&mut on_parent,
-        "an auxiliary is not a member, so nothing about containment changed").await;
+    stays_silent(
+        &mut on_parent,
+        "an auxiliary is not a member, so nothing about containment changed",
+    )
+    .await;
 }
 
 /// `delete_impl` collects only the auxiliaries `authorize_aux` reported
@@ -581,31 +951,54 @@ async fn deleting_an_auxiliary_emits_no_parent_event() {
 #[tokio::test]
 async fn a_delete_says_nothing_about_an_auxiliary_that_was_not_there() {
     let f = fixture().await;
-    f.put_turtle("/c/notes", "<#it> <http://schema.org/name> \"x\" .").await;
+    f.put_turtle("/c/notes", "<#it> <http://schema.org/name> \"x\" .")
+        .await;
     let target = f.space.resolve("/c/notes").unwrap();
     let acl = f.space.resolve("/.aux/c/notes.acl").unwrap();
     let mut on_target = f.events.subscribe(crate::notify::Topic::from(&target));
     let mut on_acl = f.events.subscribe(crate::notify::Topic::from(&acl));
 
-    let res = f.app.clone().oneshot(
-        f.owner_request("DELETE", "/c/notes").body(Body::empty()).unwrap()).await.unwrap();
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("DELETE", "/c/notes")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::NO_CONTENT);
 
-    assert_eq!(next_event(&mut on_target).await.activity, crate::notify::Activity::Delete);
-    stays_silent(&mut on_acl,
-        "the resource had no acl, so the cascade took none with it").await;
+    assert_eq!(
+        next_event(&mut on_target).await.activity,
+        crate::notify::Activity::Delete
+    );
+    stays_silent(
+        &mut on_acl,
+        "the resource had no acl, so the cascade took none with it",
+    )
+    .await;
 }
 
 /// A refused delete emits nothing: the tail returns before touching the bus.
 #[tokio::test]
 async fn a_refused_delete_emits_nothing() {
     let f = fixture().await;
-    let mut on_target = f.events.subscribe(
-        crate::notify::Topic::from(&f.space.resolve("/never-existed").unwrap()));
+    let mut on_target = f.events.subscribe(crate::notify::Topic::from(
+        &f.space.resolve("/never-existed").unwrap(),
+    ));
 
-    let res = f.app.clone().oneshot(
-        f.owner_request("DELETE", "/never-existed").body(Body::empty()).unwrap())
-        .await.unwrap();
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("DELETE", "/never-existed")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::NOT_FOUND, "the fixture's premise");
     stays_silent(&mut on_target, "a refused delete is not a change").await;
 }
@@ -623,7 +1016,9 @@ async fn the_state_is_the_versioned_n_quads_etag_of_a_1_2_resource() {
     let mut on_target = f.events.subscribe(crate::notify::Topic::from(&target));
 
     assert_eq!(
-        put_versioned(&f, "/foo", "text/turtle;version=1.2", TRIPLE_TERM_TTL).await.status(),
+        put_versioned(&f, "/foo", "text/turtle;version=1.2", TRIPLE_TERM_TTL)
+            .await
+            .status(),
         StatusCode::CREATED,
         "the fixture's premise: the stored state holds a triple term",
     );
@@ -631,15 +1026,26 @@ async fn the_state_is_the_versioned_n_quads_etag_of_a_1_2_resource() {
 
     let versioned = get_accepting(&f, "/foo", "application/n-quads;version=1.2").await;
     assert_eq!(versioned.status(), StatusCode::OK);
-    let versioned_etag = versioned.headers()[header::ETAG].to_str().unwrap().to_owned();
+    let versioned_etag = versioned.headers()[header::ETAG]
+        .to_str()
+        .unwrap()
+        .to_owned();
     let unversioned = get_accepting(&f, "/foo", "application/n-quads").await;
     assert_eq!(unversioned.status(), StatusCode::OK);
-    let unversioned_etag = unversioned.headers()[header::ETAG].to_str().unwrap().to_owned();
+    let unversioned_etag = unversioned.headers()[header::ETAG]
+        .to_str()
+        .unwrap()
+        .to_owned();
 
-    assert_ne!(versioned_etag, unversioned_etag,
-        "the two reads must differ, or this test cannot tell the versions apart");
-    assert_eq!(e.state.as_deref(), Some(versioned_etag.as_str()),
-        "state is the validator of the state as held, not of its 1.1 projection");
+    assert_ne!(
+        versioned_etag, unversioned_etag,
+        "the two reads must differ, or this test cannot tell the versions apart"
+    );
+    assert_eq!(
+        e.state.as_deref(),
+        Some(versioned_etag.as_str()),
+        "state is the validator of the state as held, not of its 1.1 projection"
+    );
 }
 
 /// A deep create is six events, and the root hears exactly one of them:
@@ -653,16 +1059,31 @@ async fn a_deep_create_tells_the_root_only_about_its_own_child() {
     let a = f.space.resolve("/a/").unwrap();
     let mut on_root = f.events.subscribe(crate::notify::Topic::from(&root));
 
-    let res = f.app.clone().oneshot(f.owner_request("PUT", "/a/b/c.ttl")
-        .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap())
-        .await.unwrap();
+    let res = f
+        .app
+        .clone()
+        .oneshot(
+            f.owner_request("PUT", "/a/b/c.ttl")
+                .header(header::CONTENT_TYPE, "text/turtle")
+                .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::CREATED);
 
     let e = next_event(&mut on_root).await;
     assert_eq!(e.activity, crate::notify::Activity::Add);
-    assert_eq!(e.object, a.graph_iri(), "the root's own child, not the grandchild");
+    assert_eq!(
+        e.object,
+        a.graph_iri(),
+        "the root's own child, not the grandchild"
+    );
     assert_eq!(e.target.as_deref(), Some(root.graph_iri()));
 
-    stays_silent(&mut on_root, "one event on the root, not one per level below it").await;
+    stays_silent(
+        &mut on_root,
+        "one event on the root, not one per level below it",
+    )
+    .await;
 }

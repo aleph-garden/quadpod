@@ -19,7 +19,10 @@ struct CapturedLogs(Arc<Mutex<Vec<u8>>>);
 
 impl std::io::Write for CapturedLogs {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().expect("nothing panics holding this lock").extend_from_slice(buf);
+        self.0
+            .lock()
+            .expect("nothing panics holding this lock")
+            .extend_from_slice(buf);
         Ok(buf.len())
     }
 
@@ -38,7 +41,11 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for CapturedLogs {
 
 impl CapturedLogs {
     fn text(&self) -> String {
-        let bytes = self.0.lock().expect("nothing panics holding this lock").clone();
+        let bytes = self
+            .0
+            .lock()
+            .expect("nothing panics holding this lock")
+            .clone();
         String::from_utf8(bytes).expect("the formatter writes utf-8")
     }
 }
@@ -74,7 +81,10 @@ async fn dump(store: &dyn SparqlStore) -> String {
 async fn a_start_logs_a_setup_url_exactly_when_no_account_exists() {
     let logs = CapturedLogs::default();
     tracing::subscriber::set_global_default(
-        tracing_subscriber::fmt().with_writer(logs.clone()).with_ansi(false).finish(),
+        tracing_subscriber::fmt()
+            .with_writer(logs.clone())
+            .with_ansi(false)
+            .finish(),
     )
     .unwrap();
 
@@ -95,16 +105,25 @@ async fn a_start_logs_a_setup_url_exactly_when_no_account_exists() {
     assert!(!after.contains(&token));
 
     // A second start replaces the token.
-    let second = Setup::at_start(&store, BASE, now + Duration::from_secs(5)).await.unwrap();
+    let second = Setup::at_start(&store, BASE, now + Duration::from_secs(5))
+        .await
+        .unwrap();
     let urls = setup_urls(&logs.text());
     assert_eq!(urls.len(), 2, "{}", logs.text());
     assert_ne!(urls[0], urls[1], "a restart reuses the token");
     assert!(second.is_open().await);
 
     // A start with an account logs nothing and opens no setup.
-    quadpod::account::set_password(&store, "the quick brown fox jumps").await.unwrap();
+    quadpod::account::set_password(&store, "the quick brown fox jumps")
+        .await
+        .unwrap();
     let logged = logs.text().len();
     let third = Setup::at_start(&store, BASE, now).await.unwrap();
     assert!(!third.is_open().await);
-    assert_eq!(logs.text().len(), logged, "a start with an account logged:\n{}", &logs.text()[logged..]);
+    assert_eq!(
+        logs.text().len(),
+        logged,
+        "a start with an account logged:\n{}",
+        &logs.text()[logged..]
+    );
 }

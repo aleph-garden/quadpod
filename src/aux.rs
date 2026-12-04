@@ -29,7 +29,9 @@ pub enum AuxError {
     /// The document offered to [`put`] holds more triples than
     /// [`MAX_AUX_TRIPLES`]. Carries the count, so the refusal can say how far
     /// over the caller was rather than only that they were.
-    #[error("an auxiliary resource may hold at most {MAX_AUX_TRIPLES} triples, and this one has {0}")]
+    #[error(
+        "an auxiliary resource may hold at most {MAX_AUX_TRIPLES} triples, and this one has {0}"
+    )]
     TooLarge(usize),
     #[error(transparent)]
     Resource(#[from] ResourceError),
@@ -105,8 +107,16 @@ fn conditional_put_update(aux: &AuxUrl, triples: &[Triple]) -> String {
     let iri = aux.graph_iri();
     let sys = sys_graph_iri(aux);
     let guard = subject_present_guard(aux);
-    let quads: Vec<Quad> = triples.iter()
-        .map(|t| Quad::new(t.subject.clone(), t.predicate.clone(), t.object.clone(), GraphName::DefaultGraph))
+    let quads: Vec<Quad> = triples
+        .iter()
+        .map(|t| {
+            Quad::new(
+                t.subject.clone(),
+                t.predicate.clone(),
+                t.object.clone(),
+                GraphName::DefaultGraph,
+            )
+        })
         .collect();
     let skolemized = Skolemized::skolemize(&Dataset::new(quads));
     let body = serialize_for_insert(&skolemized);
@@ -237,7 +247,8 @@ pub async fn delete_subject(
     subject: &ResourceUrl,
 ) -> Result<bool, ResourceError> {
     let existed = exists(store, subject).await?;
-    let mut ops: Vec<String> = registered_shelves(store, subject).await?
+    let mut ops: Vec<String> = registered_shelves(store, subject)
+        .await?
         .into_iter()
         .map(|key| format!("DROP SILENT GRAPH <{}>", key.graph_iri()))
         .collect();
@@ -249,7 +260,10 @@ pub async fn delete_subject(
         ops.push(format!("DROP SILENT GRAPH <{}>", sys_graph_iri(&aux)));
     }
     if let Some(parent) = subject.parent() {
-        ops.push(crate::container::containment_removal(&parent, subject.graph_iri())?);
+        ops.push(crate::container::containment_removal(
+            &parent,
+            subject.graph_iri(),
+        )?);
     }
     store.update(&ops.join("; ")).await?;
     // §7: graphs and marker first, then the object. An interrupted second half
@@ -265,9 +279,17 @@ pub async fn delete_subject(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{rdf::Format, resource::{exists, get_dataset, get_rdf, put_dataset, put_rdf, registered_shelves}, shelf::ShelfKey, space::{AuxKind, StorageSpace, Target}, store::OxigraphStore};
+    use crate::{
+        rdf::Format,
+        resource::{exists, get_dataset, get_rdf, put_dataset, put_rdf, registered_shelves},
+        shelf::ShelfKey,
+        space::{AuxKind, StorageSpace, Target},
+        store::OxigraphStore,
+    };
 
-    fn sp() -> StorageSpace { StorageSpace::new("https://pod.toph.so/").unwrap() }
+    fn sp() -> StorageSpace {
+        StorageSpace::new("https://pod.toph.so/").unwrap()
+    }
 
     fn res(path: &str) -> crate::space::ResourceUrl {
         match sp().resolve(path).unwrap() {
@@ -278,9 +300,15 @@ mod tests {
     }
 
     fn triples(turtle: &str, base: &str) -> Vec<Triple> {
-        Format::from_content_type("text/turtle").unwrap()
-            .parse(turtle.as_bytes(), base, crate::rdf::RdfVersion::Rdf11).unwrap()
-            .quads().iter().cloned().map(Triple::from).collect()
+        Format::from_content_type("text/turtle")
+            .unwrap()
+            .parse(turtle.as_bytes(), base, crate::rdf::RdfVersion::Rdf11)
+            .unwrap()
+            .quads()
+            .iter()
+            .cloned()
+            .map(Triple::from)
+            .collect()
     }
 
     /// A minimal but real ACL body, so the tests exercise the content path and
@@ -344,14 +372,21 @@ mod tests {
         put(&store, &acl, &t).await.unwrap();
 
         let got = get_rdf(&store, &acl).await.unwrap().expect("exists");
-        assert_eq!(got.len(), 2, "both triples must survive, not just the named one");
+        assert_eq!(
+            got.len(),
+            2,
+            "both triples must survive, not just the named one"
+        );
 
         let from_blank = got
             .iter()
             .find(|t| matches!(&t.object, oxigraph::model::Term::NamedNode(n) if n.as_str().ends_with("#Read")))
             .expect("the triple that started on a blank node round-tripped");
         assert!(
-            matches!(&from_blank.subject, oxigraph::model::NamedOrBlankNode::NamedNode(_)),
+            matches!(
+                &from_blank.subject,
+                oxigraph::model::NamedOrBlankNode::NamedNode(_)
+            ),
             "a blank node must never reach the store as a blank node"
         );
     }
@@ -368,7 +403,11 @@ mod tests {
             ));
         }
         let t = triples(&turtle, aux.graph_iri());
-        assert_eq!(t.len(), count, "the fixture must hold exactly the asked-for count");
+        assert_eq!(
+            t.len(),
+            count,
+            "the fixture must hold exactly the asked-for count"
+        );
         t
     }
 
@@ -395,7 +434,9 @@ mod tests {
             "an oversized auxiliary must not be stored, whole or in part"
         );
         assert!(
-            graph_contents(&store, &sys_graph_iri(&acl)).await.is_empty(),
+            graph_contents(&store, &sys_graph_iri(&acl))
+                .await
+                .is_empty(),
             "the presence marker was written for a refused document"
         );
     }
@@ -410,9 +451,14 @@ mod tests {
         let acl = foo.aux(AuxKind::Acl);
         put_rdf(&store, &foo, &[]).await.unwrap();
 
-        put(&store, &acl, &authorizations(&acl, MAX_AUX_TRIPLES)).await.unwrap();
+        put(&store, &acl, &authorizations(&acl, MAX_AUX_TRIPLES))
+            .await
+            .unwrap();
         assert!(exists(&store, &acl).await.unwrap());
-        assert_eq!(graph_contents(&store, acl.graph_iri()).await.len(), MAX_AUX_TRIPLES);
+        assert_eq!(
+            graph_contents(&store, acl.graph_iri()).await.len(),
+            MAX_AUX_TRIPLES
+        );
     }
 
     // A refused write must not destroy what is already there, the same rule
@@ -428,7 +474,10 @@ mod tests {
         put(&store, &acl, &grant(&acl)).await.unwrap();
 
         let oversized = authorizations(&acl, MAX_AUX_TRIPLES + 1);
-        assert!(matches!(put(&store, &acl, &oversized).await, Err(AuxError::TooLarge(_))));
+        assert!(matches!(
+            put(&store, &acl, &oversized).await,
+            Err(AuxError::TooLarge(_))
+        ));
 
         assert_eq!(graph_contents(&store, acl.graph_iri()).await, grant(&acl));
     }
@@ -472,7 +521,9 @@ mod tests {
             "the auxiliary graph was written for a subject that does not exist"
         );
         assert!(
-            graph_contents(&store, &sys_graph_iri(&acl)).await.is_empty(),
+            graph_contents(&store, &sys_graph_iri(&acl))
+                .await
+                .is_empty(),
             "the presence marker was written for a subject that does not exist"
         );
         assert!(!exists(&store, &acl).await.unwrap());
@@ -493,11 +544,16 @@ mod tests {
         let iri = foo.graph_iri();
         let sys = sys_graph_iri(&foo);
         store
-            .update(&format!("DROP SILENT GRAPH <{iri}>; DROP SILENT GRAPH <{sys}>"))
+            .update(&format!(
+                "DROP SILENT GRAPH <{iri}>; DROP SILENT GRAPH <{sys}>"
+            ))
             .await
             .unwrap();
 
-        store.update(&conditional_put_update(&acl, &[])).await.unwrap();
+        store
+            .update(&conditional_put_update(&acl, &[]))
+            .await
+            .unwrap();
         assert_eq!(graph_contents(&store, acl.graph_iri()).await, grant(&acl));
     }
 
@@ -533,7 +589,10 @@ mod tests {
 
         let back = get_rdf(&store, &acl).await.unwrap().expect("exists");
         let rendered: Vec<String> = back.iter().map(|t| t.to_string()).collect();
-        assert!(rendered.iter().any(|t| t.ends_with("#Write>")), "{rendered:?}");
+        assert!(
+            rendered.iter().any(|t| t.ends_with("#Write>")),
+            "{rendered:?}"
+        );
         assert!(
             rendered.iter().any(|t| t.ends_with("#Read>")),
             "the mode that was already granted must survive: {rendered:?}"
@@ -570,7 +629,9 @@ mod tests {
             "a patch landed on an auxiliary whose subject does not exist"
         );
         assert!(
-            graph_contents(&store, &sys_graph_iri(&acl)).await.is_empty(),
+            graph_contents(&store, &sys_graph_iri(&acl))
+                .await
+                .is_empty(),
             "the presence marker was written for a subject that does not exist"
         );
         assert!(!exists(&store, &acl).await.unwrap());
@@ -602,10 +663,15 @@ mod tests {
         let iri = foo.graph_iri();
         let sys = sys_graph_iri(&foo);
         store
-            .update(&format!("DROP SILENT GRAPH <{iri}>; DROP SILENT GRAPH <{sys}>"))
+            .update(&format!(
+                "DROP SILENT GRAPH <{iri}>; DROP SILENT GRAPH <{sys}>"
+            ))
             .await
             .unwrap();
-        assert!(!exists(&store, &foo).await.unwrap(), "the subject must be gone");
+        assert!(
+            !exists(&store, &foo).await.unwrap(),
+            "the subject must be gone"
+        );
         assert!(
             exists(&store, &acl).await.unwrap(),
             "the auxiliary must still be present, or the opening check refuses \
@@ -685,7 +751,9 @@ mod tests {
         let iri = foo.graph_iri();
         let sys = sys_graph_iri(&foo);
         store
-            .update(&format!("DROP SILENT GRAPH <{iri}>; DROP SILENT GRAPH <{sys}>"))
+            .update(&format!(
+                "DROP SILENT GRAPH <{iri}>; DROP SILENT GRAPH <{sys}>"
+            ))
             .await
             .unwrap();
         assert!(!exists(&store, &foo).await.unwrap());
@@ -702,7 +770,9 @@ mod tests {
             "orphan kept its triples"
         );
         assert!(
-            graph_contents(&store, &sys_graph_iri(&acl)).await.is_empty(),
+            graph_contents(&store, &sys_graph_iri(&acl))
+                .await
+                .is_empty(),
             "orphan kept its presence marker"
         );
     }
@@ -726,8 +796,13 @@ mod tests {
         let root = foo.parent().expect("a resource below the root has one");
         ensure_container(&store, &root).await.unwrap();
         put_rdf(&store, &foo, &[]).await.unwrap();
-        add_containment(&store, &root, foo.graph_iri()).await.unwrap();
-        assert!(!container_is_empty(&store, &root).await.unwrap(), "premise: it is listed");
+        add_containment(&store, &root, foo.graph_iri())
+            .await
+            .unwrap();
+        assert!(
+            !container_is_empty(&store, &root).await.unwrap(),
+            "premise: it is listed"
+        );
 
         assert!(delete_subject(&store, &blobs, &foo).await.unwrap());
         assert!(
@@ -735,7 +810,9 @@ mod tests {
             "the parent must not be left listing a member whose graphs are gone"
         );
 
-        add_containment(&store, &root, foo.graph_iri()).await.unwrap();
+        add_containment(&store, &root, foo.graph_iri())
+            .await
+            .unwrap();
         assert!(
             !delete_subject(&store, &blobs, &foo).await.unwrap(),
             "the subject was already absent, so the answer is false"
@@ -792,13 +869,21 @@ mod tests {
         let key = crate::blob::BlobKey::of(&r).unwrap();
 
         crate::resource::put_blob(
-            &store, &blobs, &r, bytes::Bytes::from_static(b"x"),
+            &store,
+            &blobs,
+            &r,
+            bytes::Bytes::from_static(b"x"),
             &crate::rdf::MediaType::parse("image/png").unwrap(),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
         assert!(delete_subject(&store, &blobs, &r).await.unwrap());
         assert!(!crate::resource::exists(&store, &r).await.unwrap());
-        assert!(crate::blob::BlobStore::get(&blobs, &key).await.unwrap().is_none());
+        assert!(crate::blob::BlobStore::get(&blobs, &key)
+            .await
+            .unwrap()
+            .is_none());
     }
 
     // The cascade is correct for a resource that never had a blob, and it

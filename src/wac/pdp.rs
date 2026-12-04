@@ -23,8 +23,7 @@ pub const ACL_READ: &str = "http://www.w3.org/ns/auth/acl#Read";
 pub const ACL_WRITE: &str = "http://www.w3.org/ns/auth/acl#Write";
 pub const ACL_APPEND: &str = "http://www.w3.org/ns/auth/acl#Append";
 pub const ACL_CONTROL: &str = "http://www.w3.org/ns/auth/acl#Control";
-pub const ACL_AUTHENTICATED_AGENT: &str =
-    "http://www.w3.org/ns/auth/acl#AuthenticatedAgent";
+pub const ACL_AUTHENTICATED_AGENT: &str = "http://www.w3.org/ns/auth/acl#AuthenticatedAgent";
 /// The rdf:type triple marking an authorization. Written by provisioning for
 /// interoperability, but `decide` intentionally does not require it, many
 /// real-world ACLs omit the type and rely on scope/agent/mode predicates alone.
@@ -58,7 +57,11 @@ fn recognized_mode(mode_iri: &str) -> Option<Mode> {
 /// through [`by_subject`], see there for why the whole document is never
 /// rescanned per subject.
 pub fn decide(acl: &[Triple], agent: &Agent, governed_iri: &str, inherited: bool) -> AccessModes {
-    let scope_predicate = if inherited { ACL_DEFAULT } else { ACL_ACCESS_TO };
+    let scope_predicate = if inherited {
+        ACL_DEFAULT
+    } else {
+        ACL_ACCESS_TO
+    };
     let mut granted = AccessModes::default();
 
     for authorization in by_subject(acl).values() {
@@ -68,7 +71,10 @@ pub fn decide(acl: &[Triple], agent: &Agent, governed_iri: &str, inherited: bool
         if !matches_agent(authorization, agent) {
             continue;
         }
-        for t in authorization.iter().filter(|t| t.predicate.as_str() == ACL_MODE) {
+        for t in authorization
+            .iter()
+            .filter(|t| t.predicate.as_str() == ACL_MODE)
+        {
             if let Term::NamedNode(m) = &t.object {
                 match recognized_mode(m.as_str()) {
                     Some(Mode::Read) => granted.read = true,
@@ -199,9 +205,9 @@ fn matches_agent(authorization: &[&Triple], agent: &Agent) -> bool {
 fn names_someone(authorization: &[&Triple]) -> bool {
     has_object(authorization, ACL_AGENT_CLASS, FOAF_AGENT)
         || has_object(authorization, ACL_AGENT_CLASS, ACL_AUTHENTICATED_AGENT)
-        || authorization.iter().any(|t| {
-            t.predicate.as_str() == ACL_AGENT && matches!(t.object, Term::NamedNode(_))
-        })
+        || authorization
+            .iter()
+            .any(|t| t.predicate.as_str() == ACL_AGENT && matches!(t.object, Term::NamedNode(_)))
 }
 
 /// Whether this authorization has at least one `acl:mode` triple whose object is a
@@ -234,13 +240,24 @@ mod tests {
     const PROBE_AUTHENTICATED_AGENT: &str = "urn:quadpod:pdp:probe-authenticated-agent";
 
     fn acl(turtle: &str) -> Vec<Triple> {
-        Format::from_content_type("text/turtle").unwrap()
-            .parse(turtle.as_bytes(), "https://pod.toph.so/foo.acl", crate::rdf::RdfVersion::Rdf11)
+        Format::from_content_type("text/turtle")
+            .unwrap()
+            .parse(
+                turtle.as_bytes(),
+                "https://pod.toph.so/foo.acl",
+                crate::rdf::RdfVersion::Rdf11,
+            )
             .expect("test ACL parses")
-            .quads().iter().cloned().map(Triple::from).collect()
+            .quads()
+            .iter()
+            .cloned()
+            .map(Triple::from)
+            .collect()
     }
 
-    fn alice() -> Agent { Agent::WebId(ALICE.to_string()) }
+    fn alice() -> Agent {
+        Agent::WebId(ALICE.to_string())
+    }
 
     #[test]
     fn named_agent_gets_its_listed_modes() {
@@ -318,8 +335,12 @@ mod tests {
             "<#o> <{ACL_AGENT}> <{ALICE}> ; <{ACL_ACCESS_TO}> <{FOO}> ."
         ));
         let m = decide(&a, &alice(), FOO, false);
-        assert!(!m.allows(Mode::Read) && !m.allows(Mode::Write)
-            && !m.allows(Mode::Append) && !m.allows(Mode::Control));
+        assert!(
+            !m.allows(Mode::Read)
+                && !m.allows(Mode::Write)
+                && !m.allows(Mode::Append)
+                && !m.allows(Mode::Control)
+        );
     }
 
     #[test]
@@ -373,7 +394,10 @@ mod tests {
         ));
         let m = decide(&a, &alice(), FOO, false);
         assert!(m.allows(Mode::Read));
-        assert!(!m.allows(Mode::Control), "Bob's authorization must not grant Alice Control");
+        assert!(
+            !m.allows(Mode::Control),
+            "Bob's authorization must not grant Alice Control"
+        );
     }
 
     // The obvious empty ACL, and the one seen in the field: a document
@@ -459,7 +483,10 @@ mod tests {
             ));
         }
         let a = acl(&turtle);
-        assert!(!grants_anything(&a, FOO), "no subject here ever names a mode");
+        assert!(
+            !grants_anything(&a, FOO),
+            "no subject here ever names a mode"
+        );
     }
 
     // The synthetic probe WebID must not be reachable as a real grant: an ACL
@@ -494,7 +521,11 @@ mod tests {
         governed_iri: &str,
         inherited: bool,
     ) -> AccessModes {
-        let scope = if inherited { ACL_DEFAULT } else { ACL_ACCESS_TO };
+        let scope = if inherited {
+            ACL_DEFAULT
+        } else {
+            ACL_ACCESS_TO
+        };
         let object = |subject: &NamedOrBlankNode, predicate: &str, object_iri: &str| {
             acl.iter().any(|t| {
                 t.subject == *subject
@@ -518,7 +549,9 @@ mod tests {
             if !agent_matches {
                 continue;
             }
-            for t in acl.iter().filter(|t| t.subject == subject && t.predicate.as_str() == ACL_MODE)
+            for t in acl
+                .iter()
+                .filter(|t| t.subject == subject && t.predicate.as_str() == ACL_MODE)
             {
                 if let Term::NamedNode(m) = &t.object {
                     match recognized_mode(m.as_str()) {
@@ -566,13 +599,23 @@ mod tests {
         // about: two implementations that both grant nothing agree trivially.
         assert_eq!(
             decide(&a, &alice(), FOO, false),
-            AccessModes { read: true, write: true, append: true, control: false },
+            AccessModes {
+                read: true,
+                write: true,
+                append: true,
+                control: false
+            },
             "Alice reads and appends through <#a> and writes through <#b>; the \
              `Control` in <#d> is scoped elsewhere and the one in <#e> is a literal"
         );
         assert_eq!(
             decide(&a, &Agent::Public, FOO, true),
-            AccessModes { read: true, write: false, append: false, control: false },
+            AccessModes {
+                read: true,
+                write: false,
+                append: false,
+                control: false
+            },
             "the public inherits only <#c>'s Read"
         );
 

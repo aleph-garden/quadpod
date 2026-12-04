@@ -29,36 +29,65 @@ pub struct RegistrationError {
 }
 
 fn refuse(error: &'static str, description: &str) -> RegistrationError {
-    RegistrationError { error, description: description.to_owned() }
+    RegistrationError {
+        error,
+        description: description.to_owned(),
+    }
 }
 
 /// The metadata to store for the registration request `body`: the kept
 /// fields, with `token_endpoint_auth_method` forced to `none`.
 pub fn check(body: &[u8]) -> Result<serde_json::Value, RegistrationError> {
     if body.len() > MAX_METADATA_BYTES {
-        return Err(refuse("invalid_client_metadata", "the registration is larger than 16 KiB"));
+        return Err(refuse(
+            "invalid_client_metadata",
+            "the registration is larger than 16 KiB",
+        ));
     }
-    let request: serde_json::Value =
-        serde_json::from_slice(body).map_err(|_| refuse("invalid_client_metadata", "the registration is no JSON object"))?;
-    let request = request.as_object().ok_or_else(|| refuse("invalid_client_metadata", "the registration is no JSON object"))?;
+    let request: serde_json::Value = serde_json::from_slice(body).map_err(|_| {
+        refuse(
+            "invalid_client_metadata",
+            "the registration is no JSON object",
+        )
+    })?;
+    let request = request.as_object().ok_or_else(|| {
+        refuse(
+            "invalid_client_metadata",
+            "the registration is no JSON object",
+        )
+    })?;
     let uris = |k: &str| -> Result<Vec<&str>, RegistrationError> {
         match request.get(k) {
             None => Ok(Vec::new()),
             Some(v) => v
                 .as_array()
                 .and_then(|a| a.iter().map(|u| u.as_str()).collect::<Option<Vec<_>>>())
-                .ok_or_else(|| refuse("invalid_redirect_uri", &format!("{k} is no list of strings"))),
+                .ok_or_else(|| {
+                    refuse(
+                        "invalid_redirect_uri",
+                        &format!("{k} is no list of strings"),
+                    )
+                }),
         }
     };
     let redirect_uris = uris("redirect_uris")?;
     if redirect_uris.is_empty() {
         return Err(refuse("invalid_redirect_uri", "redirect_uris lists no URI"));
     }
-    if !redirect_uris.iter().chain(uris("post_logout_redirect_uris")?.iter()).all(|u| acceptable_redirect(u)) {
-        return Err(refuse("invalid_redirect_uri", "a redirect URI is neither https nor http on a loopback host"));
+    if !redirect_uris
+        .iter()
+        .chain(uris("post_logout_redirect_uris")?.iter())
+        .all(|u| acceptable_redirect(u))
+    {
+        return Err(refuse(
+            "invalid_redirect_uri",
+            "a redirect URI is neither https nor http on a loopback host",
+        ));
     }
-    let mut kept: serde_json::Map<String, serde_json::Value> =
-        KEPT.iter().filter_map(|k| request.get(*k).map(|v| ((*k).to_owned(), v.clone()))).collect();
+    let mut kept: serde_json::Map<String, serde_json::Value> = KEPT
+        .iter()
+        .filter_map(|k| request.get(*k).map(|v| ((*k).to_owned(), v.clone())))
+        .collect();
     kept.insert("token_endpoint_auth_method".into(), "none".into());
     Ok(serde_json::Value::Object(kept))
 }
@@ -107,27 +136,69 @@ mod tests {
 
     #[test]
     fn a_registration_without_redirect_uris_is_refused() {
-        assert_eq!(check_json(json!({ "client_name": "App" })).unwrap_err().error, "invalid_redirect_uri");
-        assert_eq!(check_json(json!({ "redirect_uris": [] })).unwrap_err().error, "invalid_redirect_uri");
-        assert_eq!(check_json(json!({ "redirect_uris": "https://a.example/" })).unwrap_err().error, "invalid_redirect_uri");
+        assert_eq!(
+            check_json(json!({ "client_name": "App" }))
+                .unwrap_err()
+                .error,
+            "invalid_redirect_uri"
+        );
+        assert_eq!(
+            check_json(json!({ "redirect_uris": [] }))
+                .unwrap_err()
+                .error,
+            "invalid_redirect_uri"
+        );
+        assert_eq!(
+            check_json(json!({ "redirect_uris": "https://a.example/" }))
+                .unwrap_err()
+                .error,
+            "invalid_redirect_uri"
+        );
     }
 
     #[test]
     fn a_loopback_redirect_is_accepted_and_plain_http_elsewhere_is_not() {
-        for ok in ["http://127.0.0.1:8123/cb", "http://localhost:3000/", "http://[::1]/cb", "https://app.example/cb"] {
+        for ok in [
+            "http://127.0.0.1:8123/cb",
+            "http://localhost:3000/",
+            "http://[::1]/cb",
+            "https://app.example/cb",
+        ] {
             assert!(check_json(json!({ "redirect_uris": [ok] })).is_ok(), "{ok}");
         }
-        for bad in ["http://app.example/cb", "https://app.example/cb#x", "javascript:alert(1)", "/cb"] {
-            assert_eq!(check_json(json!({ "redirect_uris": [bad] })).unwrap_err().error, "invalid_redirect_uri", "{bad}");
+        for bad in [
+            "http://app.example/cb",
+            "https://app.example/cb#x",
+            "javascript:alert(1)",
+            "/cb",
+        ] {
+            assert_eq!(
+                check_json(json!({ "redirect_uris": [bad] }))
+                    .unwrap_err()
+                    .error,
+                "invalid_redirect_uri",
+                "{bad}"
+            );
         }
         let bad_logout = json!({ "redirect_uris": ["https://a.example/"], "post_logout_redirect_uris": ["http://evil.example/"] });
-        assert_eq!(check_json(bad_logout).unwrap_err().error, "invalid_redirect_uri");
+        assert_eq!(
+            check_json(bad_logout).unwrap_err().error,
+            "invalid_redirect_uri"
+        );
     }
 
     #[test]
     fn a_large_or_malformed_body_is_refused() {
-        assert_eq!(check(&vec![b' '; MAX_METADATA_BYTES + 1]).unwrap_err().error, "invalid_client_metadata");
+        assert_eq!(
+            check(&vec![b' '; MAX_METADATA_BYTES + 1])
+                .unwrap_err()
+                .error,
+            "invalid_client_metadata"
+        );
         assert_eq!(check(b"[1]").unwrap_err().error, "invalid_client_metadata");
-        assert_eq!(check(b"not json").unwrap_err().error, "invalid_client_metadata");
+        assert_eq!(
+            check(b"not json").unwrap_err().error,
+            "invalid_client_metadata"
+        );
     }
 }

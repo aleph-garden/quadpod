@@ -54,7 +54,10 @@ struct ContainmentFailingStore {
 
 impl ContainmentFailingStore {
     fn new(inner: OxigraphStore) -> Self {
-        Self { inner, armed: AtomicBool::new(false) }
+        Self {
+            inner,
+            armed: AtomicBool::new(false),
+        }
     }
 
     /// Armed after the fixture is seeded, so the containment writes that set
@@ -102,11 +105,15 @@ const FOAF_AGENT: &str = "http://xmlns.com/foaf/0.1/Agent";
 /// and therefore invisible here, and hand-minted DPoP proofs would test the
 /// auth layer rather than the delete.
 async fn app() -> (axum::Router, Arc<ContainmentFailingStore>) {
-    let failing = Arc::new(ContainmentFailingStore::new(OxigraphStore::in_memory().unwrap()));
+    let failing = Arc::new(ContainmentFailingStore::new(
+        OxigraphStore::in_memory().unwrap(),
+    ));
     let store: Arc<dyn SparqlStore> = failing.clone();
     let space = StorageSpace::new("https://pod.toph.so/").unwrap();
 
-    container::provision_root(store.as_ref(), &space.root()).await.unwrap();
+    container::provision_root(store.as_ref(), &space.root())
+        .await
+        .unwrap();
 
     let root = space.root();
     let root_acl = root.as_resource().aux(AuxKind::Acl);
@@ -128,7 +135,11 @@ async fn app() -> (axum::Router, Arc<ContainmentFailingStore>) {
             RdfVersion::Rdf11,
         )
         .unwrap()
-        .quads().iter().cloned().map(Triple::from).collect();
+        .quads()
+        .iter()
+        .cloned()
+        .map(Triple::from)
+        .collect();
     aux::put(store.as_ref(), &root_acl, &triples).await.unwrap();
 
     let app = router(AppState {
@@ -136,7 +147,10 @@ async fn app() -> (axum::Router, Arc<ContainmentFailingStore>) {
         events: Arc::new(quadpod::notify::Bus::new()),
         blobs: Arc::new(quadpod::blob::ObjectStoreBlobs::in_memory()),
         space,
-        resolver: Arc::new(StaticJwksResolver::new("https://idp.example/", Jwks { keys: vec![] })),
+        resolver: Arc::new(StaticJwksResolver::new(
+            "https://idp.example/",
+            Jwks { keys: vec![] },
+        )),
         webid_verifier: Arc::new(StaticWebIdIssuers::new()),
         auth_config: Arc::new(AuthConfig::default()),
         replay: Arc::new(InMemoryJtiReplayStore::new()),
@@ -153,7 +167,13 @@ async fn app() -> (axum::Router, Arc<ContainmentFailingStore>) {
 
 async fn status(app: &axum::Router, method: &str, uri: &str) -> StatusCode {
     app.clone()
-        .oneshot(Request::builder().method(method).uri(uri).body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap()
         .status()
@@ -176,8 +196,15 @@ async fn root_lists(app: &axum::Router, iri: &str) -> bool {
         )
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::OK, "the container must stay readable");
-    let body = http_body_util::BodyExt::collect(res.into_body()).await.unwrap().to_bytes();
+    assert_eq!(
+        res.status(),
+        StatusCode::OK,
+        "the container must stay readable"
+    );
+    let body = http_body_util::BodyExt::collect(res.into_body())
+        .await
+        .unwrap()
+        .to_bytes();
     String::from_utf8(body.to_vec()).unwrap().contains(iri)
 }
 
@@ -195,7 +222,10 @@ async fn a_delete_that_cannot_unlink_the_member_leaves_the_member_in_place() {
         .header(header::CONTENT_TYPE, "text/turtle")
         .body(Body::from("<#it> <http://schema.org/name> \"doc\" ."))
         .unwrap();
-    assert_eq!(app.clone().oneshot(create).await.unwrap().status(), StatusCode::CREATED);
+    assert_eq!(
+        app.clone().oneshot(create).await.unwrap().status(),
+        StatusCode::CREATED
+    );
     assert!(
         root_lists(&app, "https://pod.toph.so/doc").await,
         "premise: the root lists the resource before the delete"

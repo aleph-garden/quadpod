@@ -9,11 +9,17 @@ use clap::builder::ArgAction;
 use clap::CommandFactory;
 use quadpod::config::Config;
 
-const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/reference/configuration.md");
+const PATH: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/docs/reference/configuration.md"
+);
 
 /// One table cell: a line of Markdown with no pipe that would end the cell.
 fn cell(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ").replace('|', "\\|")
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace('|', "\\|")
 }
 
 fn render() -> String {
@@ -49,7 +55,11 @@ fn render() -> String {
         if !help.ends_with('.') {
             help.push('.');
         }
-        let meaning = if repeatable { format!("{help} Repeatable.") } else { help };
+        let meaning = if repeatable {
+            format!("{help} Repeatable.")
+        } else {
+            help
+        };
         out.push_str(&format!(
             "| `--{long}` | {env} | {default} | {} |\n",
             cell(&meaning)

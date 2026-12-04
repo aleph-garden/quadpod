@@ -8,9 +8,13 @@
 
 use std::{sync::Arc, time::SystemTime};
 
-use axum::{Router, routing::{get, post}, extract::{Query, State},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
-    response::{IntoResponse, Response}};
+use axum::{
+    extract::{Query, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Router,
+};
 
 use oxigraph::model::NamedNode;
 
@@ -53,7 +57,10 @@ impl AccountState {
     /// [`AccountState::with_fetcher`] names another fetcher.
     pub fn new(owner: NamedNode, setup: Setup, base: &str) -> Self {
         let policy = crate::auth::safe_fetch::FetchPolicy::default();
-        let fetcher = crate::op::client::GuardedFetcher::new(crate::auth::safe_fetch::GuardedClient::new(&policy), policy);
+        let fetcher = crate::op::client::GuardedFetcher::new(
+            crate::auth::safe_fetch::GuardedClient::new(&policy),
+            policy,
+        );
         Self {
             owner,
             setup,
@@ -105,23 +112,46 @@ const PROTOCOL_PATHS: [&str; 5] = [
 pub(super) fn routes(op_on: bool) -> Router<AppState> {
     let protocol = if op_on {
         Router::new()
-            .route("/.account/authorize", get(oidc::authorize).post(oidc::consent))
-            .route("/.account/token", post(oidc::token).options(oidc::preflight))
-            .route("/.account/register", post(oidc::register).options(oidc::preflight))
-            .route("/.account/end-session", get(oidc::end_session_get).post(oidc::end_session_post))
-            .route("/.account/end-session/confirm", post(oidc::end_session_confirm))
+            .route(
+                "/.account/authorize",
+                get(oidc::authorize).post(oidc::consent),
+            )
+            .route(
+                "/.account/token",
+                post(oidc::token).options(oidc::preflight),
+            )
+            .route(
+                "/.account/register",
+                post(oidc::register).options(oidc::preflight),
+            )
+            .route(
+                "/.account/end-session",
+                get(oidc::end_session_get).post(oidc::end_session_post),
+            )
+            .route(
+                "/.account/end-session/confirm",
+                post(oidc::end_session_confirm),
+            )
     } else {
-        PROTOCOL_PATHS.into_iter().fold(Router::new(), |r, p| r.route(p, axum::routing::any(page)))
+        PROTOCOL_PATHS
+            .into_iter()
+            .fold(Router::new(), |r, p| r.route(p, axum::routing::any(page)))
     };
     Router::new()
         .merge(protocol)
         .route("/.account", get(page).post(submit))
         .route("/.account/", get(home).post(submit))
         .route("/.account/setup", get(setup_page).post(setup_submit))
-        .route("/.account/setup/passkey/options", post(passkey::setup_options))
+        .route(
+            "/.account/setup/passkey/options",
+            post(passkey::setup_options),
+        )
         .route("/.account/setup/passkey", post(passkey::setup_passkey))
         .route("/.account/login", get(login_page).post(login_submit))
-        .route("/.account/login/passkey/options", post(passkey::login_options))
+        .route(
+            "/.account/login/passkey/options",
+            post(passkey::login_options),
+        )
         .route("/.account/login/passkey", post(passkey::login_passkey))
         .route("/.account/passkey.js", get(passkey::script))
         .route("/.account/logout", post(logout))
@@ -138,7 +168,10 @@ pub(super) fn routes(op_on: bool) -> Router<AppState> {
 /// The signed-in identity of a request: the session its session cookie
 /// names, when that session exists and has not expired. Every page and
 /// endpoint that asks "which WebID is signed in" asks here.
-pub(crate) async fn signed_in(st: &AppState, headers: &HeaderMap) -> Result<Option<SignedIn>, AccountError> {
+pub(crate) async fn signed_in(
+    st: &AppState,
+    headers: &HeaderMap,
+) -> Result<Option<SignedIn>, AccountError> {
     let Some(id) = csrf::cookie(headers, SESSION_COOKIE) else {
         return Ok(None);
     };
@@ -181,7 +214,11 @@ async fn owner(st: &AppState, headers: &HeaderMap) -> Result<SignedIn, Response>
 /// changes nothing.
 async fn fresh_owner(st: &AppState, headers: &HeaderMap) -> Result<SignedIn, Response> {
     let s = owner(st, headers).await?;
-    if s.is_fresh(st.account.now()) { Ok(s) } else { Err(sign_in_first(st)) }
+    if s.is_fresh(st.account.now()) {
+        Ok(s)
+    } else {
+        Err(sign_in_first(st))
+    }
 }
 
 /// Send the browser to the sign-in page, which returns it to the account
@@ -193,7 +230,12 @@ fn sign_in_first(st: &AppState) -> Response {
 /// The account page for the session `s`, with `message` above it. Its four
 /// sections are the password, the passkeys, the sessions and the approved
 /// apps.
-async fn account_page(st: &AppState, s: &SignedIn, status: StatusCode, message: Option<&str>) -> Response {
+async fn account_page(
+    st: &AppState,
+    s: &SignedIn,
+    status: StatusCode,
+    message: Option<&str>,
+) -> Response {
     let store = st.store.as_ref();
     let records = async {
         Ok::<_, AccountError>((
@@ -208,7 +250,9 @@ async fn account_page(st: &AppState, s: &SignedIn, status: StatusCode, message: 
         Err(e) => return super::internal_error(&e),
     };
     let csrf = escape(&s.csrf);
-    let message = message.map(|m| format!("<p>{}</p>\n", escape(m))).unwrap_or_default();
+    let message = message
+        .map(|m| format!("<p>{}</p>\n", escape(m)))
+        .unwrap_or_default();
     let (password, verb) = if has_password {
         ("The account has a password.", "Change password")
     } else {
@@ -234,7 +278,11 @@ async fn account_page(st: &AppState, s: &SignedIn, status: StatusCode, message: 
     let sessions: String = sessions
         .iter()
         .map(|r| {
-            let current = if r.session_id_hash == s.session_id_hash { " (this session)" } else { "" };
+            let current = if r.session_id_hash == s.session_id_hash {
+                " (this session)"
+            } else {
+                ""
+            };
             format!(
                 r#"<li>{user_agent}, signed in {signed_in}, last used {last_use}{current}
 <form method="post" action="sessions/end">
@@ -333,7 +381,13 @@ async fn change_password(
     match account::set_password(st.store.as_ref(), &form.password).await {
         Ok(()) => see_other(&on_pod(&st, "/.account/")),
         Err(AccountError::Password(e)) => {
-            account_page(&st, &s, StatusCode::UNPROCESSABLE_ENTITY, Some(&e.to_string())).await
+            account_page(
+                &st,
+                &s,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some(&e.to_string()),
+            )
+            .await
         }
         Err(e) => super::internal_error(&e),
     }
@@ -366,7 +420,13 @@ async fn remove_passkey(
             account_page(&st, &s, StatusCode::CONFLICT, Some(message)).await
         }
         Err(AccountError::NoSuchCredential) => {
-            account_page(&st, &s, StatusCode::NOT_FOUND, Some("The account holds no such passkey.")).await
+            account_page(
+                &st,
+                &s,
+                StatusCode::NOT_FOUND,
+                Some("The account holds no such passkey."),
+            )
+            .await
         }
         Err(e) => super::internal_error(&e),
     }
@@ -386,8 +446,18 @@ struct SetupForm {
 /// The setup page: with this start's valid token, a form that creates the
 /// account's first credential.
 async fn setup_page(State(st): State<AppState>, Query(q): Query<SetupQuery>) -> Response {
-    match st.account.setup.check(q.token.as_deref(), st.account.now()).await {
-        Ok(()) => setup_form(&st, StatusCode::OK, q.token.as_deref().unwrap_or_default(), None),
+    match st
+        .account
+        .setup
+        .check(q.token.as_deref(), st.account.now())
+        .await
+    {
+        Ok(()) => setup_form(
+            &st,
+            StatusCode::OK,
+            q.token.as_deref().unwrap_or_default(),
+            None,
+        ),
         Err(refusal) => setup_refusal(refusal),
     }
 }
@@ -400,10 +470,20 @@ async fn setup_submit(
     csrf::CsrfForm(form): csrf::CsrfForm<SetupForm>,
 ) -> Response {
     let now = st.account.now();
-    match st.account.setup.complete_with_password(st.store.as_ref(), &form.token, &form.password, now).await {
+    match st
+        .account
+        .setup
+        .complete_with_password(st.store.as_ref(), &form.token, &form.password, now)
+        .await
+    {
         Ok(()) => sign_in(&st, &headers, now, &on_pod(&st, "/.account/")).await,
         Err(SetupError::Refused(refusal)) => setup_refusal(refusal),
-        Err(SetupError::Password(e)) => setup_form(&st, StatusCode::UNPROCESSABLE_ENTITY, &form.token, Some(&e.to_string())),
+        Err(SetupError::Password(e)) => setup_form(
+            &st,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &form.token,
+            Some(&e.to_string()),
+        ),
         Err(SetupError::Account(e)) => super::internal_error(&e),
     }
 }
@@ -412,7 +492,9 @@ async fn setup_submit(
 /// passkey when passkeys are on, creates the first credential.
 fn setup_form(st: &AppState, status: StatusCode, token: &str, message: Option<&str>) -> Response {
     let (csrf, cookie) = csrf::issue();
-    let message = message.map(|m| format!("<p>{}</p>\n", escape(m))).unwrap_or_default();
+    let message = message
+        .map(|m| format!("<p>{}</p>\n", escape(m)))
+        .unwrap_or_default();
     let passkey = if st.account.webauthn.is_some() {
         format!(
             r#"
@@ -450,9 +532,15 @@ fn setup_form(st: &AppState, status: StatusCode, token: &str, message: Option<&s
 fn setup_refusal(refusal: SetupRefusal) -> Response {
     let status = match refusal {
         SetupRefusal::Missing => StatusCode::BAD_REQUEST,
-        SetupRefusal::Closed | SetupRefusal::Invalid | SetupRefusal::Expired => StatusCode::FORBIDDEN,
+        SetupRefusal::Closed | SetupRefusal::Invalid | SetupRefusal::Expired => {
+            StatusCode::FORBIDDEN
+        }
     };
-    html(status, "Setup", &format!("<p>{}</p>", escape(&refusal.to_string())))
+    html(
+        status,
+        "Setup",
+        &format!("<p>{}</p>", escape(&refusal.to_string())),
+    )
 }
 
 /// The one message every failed sign-in answers with, whatever was wrong.
@@ -483,9 +571,14 @@ fn return_path(requested: Option<&str>) -> &str {
         let Some(rest) = path.strip_prefix("/.account/") else {
             return false;
         };
-        rest.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~/".contains(&b))
-            && rest.split('/').all(|segment| segment != "." && segment != "..")
-            && query.bytes().all(|b| b.is_ascii_graphic() && b != b'#' && b != b'\\')
+        rest.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~/".contains(&b))
+            && rest
+                .split('/')
+                .all(|segment| segment != "." && segment != "..")
+            && query
+                .bytes()
+                .all(|b| b.is_ascii_graphic() && b != b'#' && b != b'\\')
     };
     requested.filter(|r| valid(r)).unwrap_or("/.account/")
 }
@@ -500,7 +593,11 @@ fn on_pod(st: &AppState, path: &str) -> String {
 /// [`account::FRESH`] goes on to the page it asked to return to. An older
 /// session gets the form, so an owner sent to sign in again before a
 /// credential change can.
-async fn login_page(State(st): State<AppState>, headers: HeaderMap, Query(q): Query<LoginQuery>) -> Response {
+async fn login_page(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<LoginQuery>,
+) -> Response {
     let target = return_path(q.target.as_deref());
     match signed_in(&st, &headers).await {
         Ok(Some(s)) if s.is_fresh(st.account.now()) => see_other(&on_pod(&st, target)),
@@ -531,14 +628,26 @@ async fn login_submit(
             Err(e) => return super::internal_error(&e),
         };
     if !matches {
-        return login_form(&st, &headers, StatusCode::FORBIDDEN, target, Some(SIGN_IN_FAILED)).await;
+        return login_form(
+            &st,
+            &headers,
+            StatusCode::FORBIDDEN,
+            target,
+            Some(SIGN_IN_FAILED),
+        )
+        .await;
     }
     st.account.throttle.succeeded(peer);
     replace_session(&st, &headers, now, &on_pod(&st, target)).await
 }
 
 /// End the session the browser presented, if any, then [`sign_in`].
-async fn replace_session(st: &AppState, headers: &HeaderMap, now: SystemTime, target: &str) -> Response {
+async fn replace_session(
+    st: &AppState,
+    headers: &HeaderMap,
+    now: SystemTime,
+    target: &str,
+) -> Response {
     match signed_in(st, headers).await {
         Ok(Some(old)) => {
             if let Err(e) = account::end_session(st.store.as_ref(), &old.session_id_hash).await {
@@ -553,12 +662,25 @@ async fn replace_session(st: &AppState, headers: &HeaderMap, now: SystemTime, ta
 
 /// The refusal of a sign-in attempt inside its IP's throttle window, which
 /// ends after `wait`.
-async fn throttled(st: &AppState, headers: &HeaderMap, target: &str, wait: std::time::Duration) -> Response {
+async fn throttled(
+    st: &AppState,
+    headers: &HeaderMap,
+    target: &str,
+    wait: std::time::Duration,
+) -> Response {
     // Whole seconds, rounded up, so a retry at the stated time is admitted.
     let secs = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
     let message = format!("Too many failed sign-ins. Try again in {secs} seconds.");
-    let mut res = login_form(st, headers, StatusCode::TOO_MANY_REQUESTS, target, Some(&message)).await;
-    res.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(secs));
+    let mut res = login_form(
+        st,
+        headers,
+        StatusCode::TOO_MANY_REQUESTS,
+        target,
+        Some(&message),
+    )
+    .await;
+    res.headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from(secs));
     res
 }
 
@@ -570,8 +692,13 @@ struct Peer(Option<std::net::IpAddr>);
 impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Peer {
     type Rejection = std::convert::Infallible;
 
-    async fn from_request_parts(parts: &mut axum::http::request::Parts, _: &S) -> Result<Self, Self::Rejection> {
-        let info = parts.extensions.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>();
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _: &S,
+    ) -> Result<Self, Self::Rejection> {
+        let info = parts
+            .extensions
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>();
         Ok(Peer(info.map(|axum::extract::ConnectInfo(addr)| addr.ip())))
     }
 }
@@ -595,7 +722,9 @@ async fn login_form(
         }
         Err(e) => return super::internal_error(&e),
     };
-    let message = message.map(|m| format!("<p>{}</p>\n", escape(m))).unwrap_or_default();
+    let message = message
+        .map(|m| format!("<p>{}</p>\n", escape(m)))
+        .unwrap_or_default();
     let passkey = if st.account.webauthn.is_some() {
         format!(
             r#"
@@ -656,8 +785,10 @@ fn signed_out(st: &AppState) -> Response {
     let mut res = see_other(&on_pod(st, "/.account/login"));
     res.headers_mut().append(
         header::SET_COOKIE,
-        HeaderValue::from_str(&format!("{SESSION_COOKIE}=; Path=/.account/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"))
-            .expect("a static cookie is a valid header value"),
+        HeaderValue::from_str(&format!(
+            "{SESSION_COOKIE}=; Path=/.account/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+        ))
+        .expect("a static cookie is a valid header value"),
     );
     res
 }
@@ -683,7 +814,13 @@ async fn end_session(
         Ok(()) if form.session == s.session_id_hash => signed_out(&st),
         Ok(()) => see_other(&on_pod(&st, "/.account/")),
         Err(AccountError::Malformed(_)) => {
-            account_page(&st, &s, StatusCode::BAD_REQUEST, Some("The pod holds no such session.")).await
+            account_page(
+                &st,
+                &s,
+                StatusCode::BAD_REQUEST,
+                Some("The pod holds no such session."),
+            )
+            .await
         }
         Err(e) => super::internal_error(&e),
     }
@@ -714,7 +851,10 @@ async fn revoke_app(
 /// Create a session signed in at `now`, set its cookie and send the browser
 /// to `target`. The session ID is new, whatever cookie the request carried.
 async fn sign_in(st: &AppState, headers: &HeaderMap, now: SystemTime, target: &str) -> Response {
-    let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
     let new = match account::create_session(st.store.as_ref(), user_agent, now).await {
         Ok(new) => new,
         Err(e) => return super::internal_error(&e),
@@ -735,7 +875,8 @@ async fn sign_in(st: &AppState, headers: &HeaderMap, now: SystemTime, target: &s
 }
 
 fn see_other(location: &str) -> Response {
-    let location = HeaderValue::from_str(location).expect("a URL under the base URI is a valid header value");
+    let location =
+        HeaderValue::from_str(location).expect("a URL under the base URI is a valid header value");
     (StatusCode::SEE_OTHER, [(header::LOCATION, location)]).into_response()
 }
 
@@ -753,7 +894,12 @@ fn html(status: StatusCode, title: &str, body: &str) -> Response {
 "#,
         escape(title),
     );
-    (status, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], doc).into_response()
+    (
+        status,
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        doc,
+    )
+        .into_response()
 }
 
 /// `s` with the five characters that are markup in HTML text and attribute
@@ -781,6 +927,9 @@ fn escape(s: &str) -> String {
 async fn protect(mut res: Response) -> Response {
     let h = res.headers_mut();
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("frame-ancestors 'none'"));
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("frame-ancestors 'none'"),
+    );
     res
 }

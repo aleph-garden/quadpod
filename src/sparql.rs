@@ -43,17 +43,27 @@ mod tests {
     // disagree about one backslash.
     #[test]
     fn a_literal_renders_quoted_and_escaped() {
-        assert_eq!(Literal::new(&OxLiteral::new_simple_literal("plain")).to_string(), "\"plain\"");
+        assert_eq!(
+            Literal::new(&OxLiteral::new_simple_literal("plain")).to_string(),
+            "\"plain\""
+        );
 
-        for raw in ["has \" quote", "has \\ backslash", "has \n newline", "has \r return"] {
+        for raw in [
+            "has \" quote",
+            "has \\ backslash",
+            "has \n newline",
+            "has \r return",
+        ] {
             let rendered = Literal::new(&OxLiteral::new_simple_literal(raw)).to_string();
             let inner = &rendered[1..rendered.len() - 1];
             assert!(
                 !inner.contains('"') || inner.contains("\\\""),
                 "{raw:?} rendered as {rendered:?}: a bare quote would close the literal"
             );
-            assert!(!inner.contains('\n') && !inner.contains('\r'),
-                "{raw:?} rendered as {rendered:?}: a raw newline is not legal in STRING_LITERAL2");
+            assert!(
+                !inner.contains('\n') && !inner.contains('\r'),
+                "{raw:?} rendered as {rendered:?}: a raw newline is not legal in STRING_LITERAL2"
+            );
         }
     }
 
@@ -68,20 +78,29 @@ mod tests {
         let nasty = "x\" . } DROP ALL ; INSERT DATA { GRAPH <urn:evil> { <urn:a> <urn:b> \"pwned";
         let lit = Literal::new(&OxLiteral::new_simple_literal(nasty));
 
-        store.update(&format!(
-            "INSERT DATA {{ GRAPH <urn:test:g> {{ <urn:test:s> <urn:test:p> {lit} }} }}"
-        )).await.unwrap();
+        store
+            .update(&format!(
+                "INSERT DATA {{ GRAPH <urn:test:g> {{ <urn:test:s> <urn:test:p> {lit} }} }}"
+            ))
+            .await
+            .unwrap();
 
-        let back = store.query_triples(
-            "CONSTRUCT { ?s ?p ?o } WHERE { GRAPH <urn:test:g> { ?s ?p ?o } }"
-        ).await.unwrap();
+        let back = store
+            .query_triples("CONSTRUCT { ?s ?p ?o } WHERE { GRAPH <urn:test:g> { ?s ?p ?o } }")
+            .await
+            .unwrap();
         assert_eq!(back.len(), 1);
         assert!(
             matches!(&back[0].object, oxigraph::model::Term::Literal(l) if l.value() == nasty),
             "the value must come back exactly, not truncated at the quote"
         );
         // The injected DROP ALL must not have run.
-        assert!(!store.ask("ASK { GRAPH <urn:evil> { ?s ?p ?o } }").await.unwrap(),
-            "the payload was executed as syntax rather than stored as data");
+        assert!(
+            !store
+                .ask("ASK { GRAPH <urn:evil> { ?s ?p ?o } }")
+                .await
+                .unwrap(),
+            "the payload was executed as syntax rather than stored as data"
+        );
     }
 }

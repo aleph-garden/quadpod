@@ -3,8 +3,8 @@
 
 pub mod guard;
 pub mod pdp;
-pub mod prp;
 pub mod provision;
+pub mod prp;
 
 /// A single WAC access mode, as requested by a handler.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

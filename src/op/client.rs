@@ -73,7 +73,11 @@ impl Client {
     fn from_metadata(id: &str, kind: ClientKind, m: &serde_json::Value) -> Self {
         let text = |k: &str| m.get(k).and_then(|v| v.as_str()).map(str::to_owned);
         let list = |k: &str| {
-            m.get(k).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+            m.get(k).and_then(|v| v.as_array()).map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
         };
         Self {
             id: id.to_owned(),
@@ -147,11 +151,20 @@ impl Clients {
 
     /// Like [`Clients::new`], with the cache holding a document for `ttl`.
     pub(crate) fn with_ttl(fetcher: Arc<dyn DocumentFetcher>, ttl: Duration) -> Self {
-        Self { fetcher, ttl, cache: Mutex::new(HashMap::new()) }
+        Self {
+            fetcher,
+            ttl,
+            cache: Mutex::new(HashMap::new()),
+        }
     }
 
     /// The client `client_id` names at `now`.
-    pub async fn resolve(&self, store: &dyn SparqlStore, client_id: &str, now: SystemTime) -> Result<Client, ClientError> {
+    pub async fn resolve(
+        &self,
+        store: &dyn SparqlStore,
+        client_id: &str,
+        now: SystemTime,
+    ) -> Result<Client, ClientError> {
         if client_id.starts_with("https://") {
             return self.document(client_id).await;
         }
@@ -173,7 +186,13 @@ impl Clients {
         let body = self.fetcher.fetch(url).await.map_err(ClientError::Fetch)?;
         let client = parse_document(url, &body)?;
         let mut cache = self.cache.lock().expect("cache lock");
-        crate::auth::cache::insert_bounded(&mut cache, url.to_owned(), (Instant::now(), client.clone()), self.ttl, |(at, _)| *at);
+        crate::auth::cache::insert_bounded(
+            &mut cache,
+            url.to_owned(),
+            (Instant::now(), client.clone()),
+            self.ttl,
+            |(at, _)| *at,
+        );
         Ok(client)
     }
 
@@ -197,10 +216,14 @@ fn parse_document(url: &str, body: &str) -> Result<Client, ClientError> {
         _ => false,
     };
     if !names_context {
-        return Err(ClientError::Invalid(format!("its @context does not include {OIDC_CONTEXT}")));
+        return Err(ClientError::Invalid(format!(
+            "its @context does not include {OIDC_CONTEXT}"
+        )));
     }
     if doc.get("client_id").and_then(|v| v.as_str()) != Some(url) {
-        return Err(ClientError::Invalid("its client_id is not the URL it was fetched from".into()));
+        return Err(ClientError::Invalid(
+            "its client_id is not the URL it was fetched from".into(),
+        ));
     }
     let client = Client::from_metadata(url, ClientKind::Document, &doc);
     if client.redirect_uris.is_empty() {
@@ -231,7 +254,10 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn put(&self, url: &str, body: serde_json::Value) {
-            self.documents.lock().unwrap().insert(url.to_owned(), body.to_string());
+            self.documents
+                .lock()
+                .unwrap()
+                .insert(url.to_owned(), body.to_string());
         }
     }
 
@@ -239,7 +265,12 @@ pub(crate) mod tests {
     impl DocumentFetcher for StaticFetcher {
         async fn fetch(&self, url: &str) -> Result<String, String> {
             self.fetches.fetch_add(1, Ordering::SeqCst);
-            self.documents.lock().unwrap().get(url).cloned().ok_or_else(|| "non-success status: 404 Not Found".into())
+            self.documents
+                .lock()
+                .unwrap()
+                .get(url)
+                .cloned()
+                .ok_or_else(|| "non-success status: 404 Not Found".into())
         }
     }
 
@@ -274,7 +305,10 @@ pub(crate) mod tests {
         let c = clients.resolve(&store, APP, now()).await.unwrap();
         assert_eq!(c.kind, ClientKind::Document);
         assert!(c.allows_redirect("https://app.example/callback"));
-        assert!(!c.allows_redirect("https://app.example/callback/"), "a trailing slash is another URI");
+        assert!(
+            !c.allows_redirect("https://app.example/callback/"),
+            "a trailing slash is another URI"
+        );
         assert!(c.allows_post_logout_redirect("https://app.example/bye"));
         assert_eq!(c.name.as_deref(), Some("App"));
     }
@@ -282,8 +316,14 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_document_naming_another_client_id_is_refused() {
         let store = OxigraphStore::in_memory().unwrap();
-        let clients = Clients::new(StaticFetcher::serving(APP, document("https://other.example/id")));
-        assert!(matches!(clients.resolve(&store, APP, now()).await, Err(ClientError::Invalid(_))));
+        let clients = Clients::new(StaticFetcher::serving(
+            APP,
+            document("https://other.example/id"),
+        ));
+        assert!(matches!(
+            clients.resolve(&store, APP, now()).await,
+            Err(ClientError::Invalid(_))
+        ));
     }
 
     #[tokio::test]
@@ -292,7 +332,10 @@ pub(crate) mod tests {
         let mut doc = document(APP);
         doc.as_object_mut().unwrap().remove("@context");
         let clients = Clients::new(StaticFetcher::serving(APP, doc));
-        assert!(matches!(clients.resolve(&store, APP, now()).await, Err(ClientError::Invalid(_))));
+        assert!(matches!(
+            clients.resolve(&store, APP, now()).await,
+            Err(ClientError::Invalid(_))
+        ));
     }
 
     #[tokio::test]
@@ -301,14 +344,20 @@ pub(crate) mod tests {
         let mut doc = document(APP);
         doc.as_object_mut().unwrap().remove("redirect_uris");
         let clients = Clients::new(StaticFetcher::serving(APP, doc));
-        assert!(matches!(clients.resolve(&store, APP, now()).await, Err(ClientError::Invalid(_))));
+        assert!(matches!(
+            clients.resolve(&store, APP, now()).await,
+            Err(ClientError::Invalid(_))
+        ));
     }
 
     #[tokio::test]
     async fn an_unreachable_document_is_refused() {
         let store = OxigraphStore::in_memory().unwrap();
         let clients = Clients::new(Arc::new(StaticFetcher::default()));
-        assert!(matches!(clients.resolve(&store, APP, now()).await, Err(ClientError::Fetch(_))));
+        assert!(matches!(
+            clients.resolve(&store, APP, now()).await,
+            Err(ClientError::Fetch(_))
+        ));
     }
 
     /// The production fetcher refuses the address before any connection:
@@ -317,8 +366,14 @@ pub(crate) mod tests {
     async fn a_client_id_in_the_private_network_gets_no_request() {
         let store = OxigraphStore::in_memory().unwrap();
         let policy = FetchPolicy::default();
-        let clients = Clients::new(Arc::new(GuardedFetcher::new(GuardedClient::new(&policy), policy)));
-        let err = clients.resolve(&store, "https://10.0.0.5/id", now()).await.unwrap_err();
+        let clients = Clients::new(Arc::new(GuardedFetcher::new(
+            GuardedClient::new(&policy),
+            policy,
+        )));
+        let err = clients
+            .resolve(&store, "https://10.0.0.5/id", now())
+            .await
+            .unwrap_err();
         assert!(matches!(err, ClientError::Fetch(_)), "{err}");
     }
 
@@ -326,8 +381,18 @@ pub(crate) mod tests {
     async fn an_unknown_client_id_is_refused() {
         let store = OxigraphStore::in_memory().unwrap();
         let clients = Clients::new(Arc::new(StaticFetcher::default()));
-        for id in ["my-app", "http://app.example/id", &format!("urn:uuid:{}", uuid::Uuid::new_v4())] {
-            assert!(matches!(clients.resolve(&store, id, now()).await, Err(ClientError::Unknown)), "{id}");
+        for id in [
+            "my-app",
+            "http://app.example/id",
+            &format!("urn:uuid:{}", uuid::Uuid::new_v4()),
+        ] {
+            assert!(
+                matches!(
+                    clients.resolve(&store, id, now()).await,
+                    Err(ClientError::Unknown)
+                ),
+                "{id}"
+            );
         }
     }
 
@@ -335,7 +400,9 @@ pub(crate) mod tests {
     async fn a_registered_client_resolves_from_its_registration() {
         let store = OxigraphStore::in_memory().unwrap();
         let metadata = serde_json::json!({ "redirect_uris": ["http://127.0.0.1:8123/cb"], "client_name": "Native" });
-        let id = crate::account::register(&store, &metadata, now()).await.unwrap();
+        let id = crate::account::register(&store, &metadata, now())
+            .await
+            .unwrap();
         let clients = Clients::new(Arc::new(StaticFetcher::default()));
         let c = clients.resolve(&store, &id, now()).await.unwrap();
         assert_eq!(c.kind, ClientKind::Registered);
@@ -349,7 +416,11 @@ pub(crate) mod tests {
         let fresh = Clients::new(fetcher.clone());
         fresh.resolve(&store, APP, now()).await.unwrap();
         fresh.resolve(&store, APP, now()).await.unwrap();
-        assert_eq!(fetcher.fetches.load(Ordering::SeqCst), 1, "a fresh entry is served from the cache");
+        assert_eq!(
+            fetcher.fetches.load(Ordering::SeqCst),
+            1,
+            "a fresh entry is served from the cache"
+        );
 
         let stale = Clients::with_ttl(fetcher.clone(), Duration::ZERO);
         stale.resolve(&store, APP, now()).await.unwrap();
@@ -357,7 +428,10 @@ pub(crate) mod tests {
         changed["redirect_uris"] = serde_json::json!(["https://app.example/new"]);
         fetcher.put(APP, changed);
         let c = stale.resolve(&store, APP, now()).await.unwrap();
-        assert!(c.allows_redirect("https://app.example/new"), "an expired entry is fetched again");
+        assert!(
+            c.allows_redirect("https://app.example/new"),
+            "an expired entry is fetched again"
+        );
     }
 
     #[tokio::test]
@@ -370,8 +444,15 @@ pub(crate) mod tests {
         }
         let clients = Clients::new(fetcher);
         for i in 0..5000 {
-            clients.resolve(&store, &format!("https://app{i}.example/id"), now()).await.unwrap();
+            clients
+                .resolve(&store, &format!("https://app{i}.example/id"), now())
+                .await
+                .unwrap();
         }
-        assert!(clients.cached() <= MAX_CACHED_DOCUMENTS, "{}", clients.cached());
+        assert!(
+            clients.cached() <= MAX_CACHED_DOCUMENTS,
+            "{}",
+            clients.cached()
+        );
     }
 }

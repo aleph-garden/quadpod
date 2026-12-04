@@ -244,9 +244,9 @@ fn verified_htu_claim(proof: &str) -> Result<String, AuthError> {
             "dpop proof is not a compact JWS".to_string(),
         ));
     };
-    let bytes = URL_SAFE_NO_PAD.decode(payload_part).map_err(|_| {
-        AuthError::DpopInvalid("dpop proof payload is not base64url".to_string())
-    })?;
+    let bytes = URL_SAFE_NO_PAD
+        .decode(payload_part)
+        .map_err(|_| AuthError::DpopInvalid("dpop proof payload is not base64url".to_string()))?;
     let payload: Value = serde_json::from_slice(&bytes)
         .map_err(|_| AuthError::DpopInvalid("dpop proof payload is not JSON".to_string()))?;
     payload
@@ -684,14 +684,26 @@ mod tests {
         let replay = InMemoryJtiReplayStore::new();
         let client = TestClient::new();
         let proof = client.mint_dpop("https://pod.toph.so/.account/token", "POST", 1_000, "jti-u");
-        let jkt = verify_dpop_proof(&proof, "https://pod.toph.so/.account/token", "POST", 1_010, &replay)
-            .await
-            .expect("a valid proof verifies");
+        let jkt = verify_dpop_proof(
+            &proof,
+            "https://pod.toph.so/.account/token",
+            "POST",
+            1_010,
+            &replay,
+        )
+        .await
+        .expect("a valid proof verifies");
         assert_eq!(jkt, client.jkt());
         assert!(
-            verify_dpop_proof(&proof, "https://pod.toph.so/.account/token", "POST", 1_011, &replay)
-                .await
-                .is_err(),
+            verify_dpop_proof(
+                &proof,
+                "https://pod.toph.so/.account/token",
+                "POST",
+                1_011,
+                &replay
+            )
+            .await
+            .is_err(),
             "a second sighting of the jti is a replay"
         );
     }
@@ -701,9 +713,15 @@ mod tests {
         let replay = InMemoryJtiReplayStore::new();
         let client = TestClient::new();
         let proof = client.mint_dpop("https://pod.toph.so/other", "POST", 1_000, "jti-v");
-        assert!(verify_dpop_proof(&proof, "https://pod.toph.so/.account/token", "POST", 1_010, &replay)
-            .await
-            .is_err());
+        assert!(verify_dpop_proof(
+            &proof,
+            "https://pod.toph.so/.account/token",
+            "POST",
+            1_010,
+            &replay
+        )
+        .await
+        .is_err());
     }
 
     #[tokio::test]
@@ -770,7 +788,12 @@ mod tests {
         .is_err());
 
         // Harmless-but-still-rejected auxiliary case; see the doc comment above.
-        let acl = client.mint_dpop("https://pod.toph.so/.aux/foo.acl", "PUT", 1_000, "jti-slash-3");
+        let acl = client.mint_dpop(
+            "https://pod.toph.so/.aux/foo.acl",
+            "PUT",
+            1_000,
+            "jti-slash-3",
+        );
         assert!(verify_dpop(
             &acl,
             "https://pod.toph.so/.aux/foo.acl/",
@@ -1055,24 +1078,39 @@ mod tests {
         // a proof that will FAIL the jkt binding (wrong expected_jkt) must NOT burn its jti
         let other = TestClient::new();
         let p_reject = client.mint_dpop("https://pod.toph.so/x", "GET", 1_000, "jti-shared");
-        assert!(
-            verify_dpop(&p_reject, "https://pod.toph.so/x", "GET", &other.jkt(), 1_010, &replay)
-                .await
-                .is_err()
-        );
+        assert!(verify_dpop(
+            &p_reject,
+            "https://pod.toph.so/x",
+            "GET",
+            &other.jkt(),
+            1_010,
+            &replay
+        )
+        .await
+        .is_err());
         // same jti now used by a VALID proof -> must SUCCEED (jti not burned by the rejected attempt)
         let p_ok = client.mint_dpop("https://pod.toph.so/y", "GET", 1_000, "jti-shared");
-        assert!(
-            verify_dpop(&p_ok, "https://pod.toph.so/y", "GET", &client.jkt(), 1_010, &replay)
-                .await
-                .is_ok()
-        );
+        assert!(verify_dpop(
+            &p_ok,
+            "https://pod.toph.so/y",
+            "GET",
+            &client.jkt(),
+            1_010,
+            &replay
+        )
+        .await
+        .is_ok());
         // replay the SAME valid proof/jti -> must be rejected
-        assert!(
-            verify_dpop(&p_ok, "https://pod.toph.so/y", "GET", &client.jkt(), 1_010, &replay)
-                .await
-                .is_err()
-        );
+        assert!(verify_dpop(
+            &p_ok,
+            "https://pod.toph.so/y",
+            "GET",
+            &client.jkt(),
+            1_010,
+            &replay
+        )
+        .await
+        .is_err());
     }
 
     /// The RSA thumbprint's member set is the whole of [`thumbprint_rsa`]'s
@@ -1139,9 +1177,16 @@ mod tests {
         // RSA thumbprint is computed wrongly.
         let ok = client.mint_dpop("https://pod.toph.so/foo", "GET", 1_000, "jti-rsa-bind-1");
         assert!(
-            verify_dpop(&ok, "https://pod.toph.so/foo", "GET", &client.jkt(), 1_010, &replay)
-                .await
-                .is_ok(),
+            verify_dpop(
+                &ok,
+                "https://pod.toph.so/foo",
+                "GET",
+                &client.jkt(),
+                1_010,
+                &replay
+            )
+            .await
+            .is_ok(),
             "an RSA proof must verify against its own key's RFC 7638 thumbprint"
         );
 
@@ -1149,9 +1194,16 @@ mod tests {
         // key must not satisfy this token's binding.
         let wrong = client.mint_dpop("https://pod.toph.so/foo", "GET", 1_000, "jti-rsa-bind-2");
         assert!(
-            verify_dpop(&wrong, "https://pod.toph.so/foo", "GET", &other.jkt(), 1_010, &replay)
-                .await
-                .is_err(),
+            verify_dpop(
+                &wrong,
+                "https://pod.toph.so/foo",
+                "GET",
+                &other.jkt(),
+                1_010,
+                &replay
+            )
+            .await
+            .is_err(),
             "an RSA proof must not verify against another key's cnf.jkt"
         );
     }
@@ -1283,7 +1335,9 @@ mod tests {
         use josekit::jwk::alg::ed::EdCurve;
 
         let ed_private = Jwk::generate_ed_key(EdCurve::Ed25519).expect("generate Ed25519 key");
-        let ed_public = ed_private.to_public_key().expect("derive Ed25519 public key");
+        let ed_public = ed_private
+            .to_public_key()
+            .expect("derive Ed25519 public key");
         assert_eq!(ed_public.key_type(), "OKP");
 
         let header = serde_json::json!({
@@ -1304,9 +1358,16 @@ mod tests {
             URL_SAFE_NO_PAD.encode([0u8; 32])
         );
 
-        let err = verify_dpop(&proof, "https://pod.toph.so/foo", "GET", "irrelevant-jkt", 1_010, &replay)
-            .await
-            .expect_err("an RS256 header over an OKP jwk must be refused");
+        let err = verify_dpop(
+            &proof,
+            "https://pod.toph.so/foo",
+            "GET",
+            "irrelevant-jkt",
+            1_010,
+            &replay,
+        )
+        .await
+        .expect_err("an RS256 header over an OKP jwk must be refused");
         match err {
             AuthError::DpopInvalid(msg) => assert_eq!(
                 msg, "dpop proof alg RS256 requires an RSA jwk",
@@ -1330,8 +1391,13 @@ mod tests {
         for (i, client) in [&ec, &rsa].iter().enumerate() {
             for alg in ["none", "HS256", "HS384", "HS512"] {
                 let jti = format!("jti-badalg-{i}-{alg}");
-                let proof = client
-                    .mint_dpop_claiming_alg(alg, "https://pod.toph.so/foo", "GET", 1_000, &jti);
+                let proof = client.mint_dpop_claiming_alg(
+                    alg,
+                    "https://pod.toph.so/foo",
+                    "GET",
+                    1_000,
+                    &jti,
+                );
                 assert!(
                     verify_dpop(
                         &proof,
@@ -1418,8 +1484,7 @@ mod tests {
     async fn an_rs256_proof_is_held_to_the_exact_htu_comparison_too() {
         let replay = InMemoryJtiReplayStore::new();
         let client = TestClient::new_rsa();
-        let proof =
-            client.mint_dpop("https://pod.toph.so/foo", "PUT", 1_000, "jti-rsa-slash");
+        let proof = client.mint_dpop("https://pod.toph.so/foo", "PUT", 1_000, "jti-rsa-slash");
         assert!(verify_dpop(
             &proof,
             "https://pod.toph.so/foo/",
@@ -1444,26 +1509,41 @@ mod tests {
 
         // Fails the jkt binding, the last check before the jti is recorded.
         let rejected = client.mint_dpop("https://pod.toph.so/x", "GET", 1_000, "jti-rsa-shared");
-        assert!(
-            verify_dpop(&rejected, "https://pod.toph.so/x", "GET", &other.jkt(), 1_010, &replay)
-                .await
-                .is_err()
-        );
+        assert!(verify_dpop(
+            &rejected,
+            "https://pod.toph.so/x",
+            "GET",
+            &other.jkt(),
+            1_010,
+            &replay
+        )
+        .await
+        .is_err());
 
         // The same jti, now on a valid proof: must still be available.
         let accepted = client.mint_dpop("https://pod.toph.so/y", "GET", 1_000, "jti-rsa-shared");
-        assert!(
-            verify_dpop(&accepted, "https://pod.toph.so/y", "GET", &client.jkt(), 1_010, &replay)
-                .await
-                .is_ok()
-        );
+        assert!(verify_dpop(
+            &accepted,
+            "https://pod.toph.so/y",
+            "GET",
+            &client.jkt(),
+            1_010,
+            &replay
+        )
+        .await
+        .is_ok());
 
         // And now it is burned: replaying the valid proof is rejected.
-        assert!(
-            verify_dpop(&accepted, "https://pod.toph.so/y", "GET", &client.jkt(), 1_010, &replay)
-                .await
-                .is_err()
-        );
+        assert!(verify_dpop(
+            &accepted,
+            "https://pod.toph.so/y",
+            "GET",
+            &client.jkt(),
+            1_010,
+            &replay
+        )
+        .await
+        .is_err());
     }
 
     #[tokio::test]
@@ -1472,18 +1552,39 @@ mod tests {
         let client = crate::auth::testsupport::TestClient::new();
         // first use at t=1000
         let p1 = client.mint_dpop("https://pod.toph.so/a", "GET", 1_000, "jti-ttl");
-        assert!(verify_dpop(&p1, "https://pod.toph.so/a", "GET", &client.jkt(), 1_010, &replay)
-            .await
-            .is_ok());
+        assert!(verify_dpop(
+            &p1,
+            "https://pod.toph.so/a",
+            "GET",
+            &client.jkt(),
+            1_010,
+            &replay
+        )
+        .await
+        .is_ok());
         // immediate replay (same jti, within window) → rejected
-        assert!(verify_dpop(&p1, "https://pod.toph.so/a", "GET", &client.jkt(), 1_010, &replay)
-            .await
-            .is_err());
+        assert!(verify_dpop(
+            &p1,
+            "https://pod.toph.so/a",
+            "GET",
+            &client.jkt(),
+            1_010,
+            &replay
+        )
+        .await
+        .is_err());
         // a NEW proof with the SAME jti but far in the future (past the eviction window) → allowed
         let p2 = client.mint_dpop("https://pod.toph.so/a", "GET", 1_000_000, "jti-ttl");
-        assert!(verify_dpop(&p2, "https://pod.toph.so/a", "GET", &client.jkt(), 1_000_010, &replay)
-            .await
-            .is_ok());
+        assert!(verify_dpop(
+            &p2,
+            "https://pod.toph.so/a",
+            "GET",
+            &client.jkt(),
+            1_000_010,
+            &replay
+        )
+        .await
+        .is_ok());
     }
 
     /// The eviction sweep is O(n) over the whole set, and the set's size
@@ -1509,7 +1610,10 @@ mod tests {
         // Each of these is a full interval on from the one before, so each
         // sweeps; the last leaves the sweep clock at 300.
         for t in [60, 120, 180, 240, 300] {
-            assert!(replay.record_or_reject(&format!("jti-amort-{t}"), t).await.is_ok());
+            assert!(replay
+                .record_or_reject(&format!("jti-amort-{t}"), t)
+                .await
+                .is_ok());
         }
 
         // 310 is past the freshness window for the entry recorded at 0
@@ -1563,7 +1667,9 @@ mod tests {
         // A clock far enough ahead to sweep in `two` must not reach into
         // `one`, whose entry is still inside its freshness window.
         assert!(
-            two.record_or_reject("jti-elsewhere", 1_000_000).await.is_ok(),
+            two.record_or_reject("jti-elsewhere", 1_000_000)
+                .await
+                .is_ok(),
             "an unrelated jti at a swept clock is recorded, not rejected"
         );
         assert!(

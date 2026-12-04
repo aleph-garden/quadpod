@@ -67,13 +67,24 @@ fn node(iri: &str) -> Result<NamedNode, ResourceError> {
 /// additive rather than a `put_rdf`, because an existing container's members
 /// must survive.
 pub async fn ensure_container(
-    store: &dyn SparqlStore, c: &ContainerUrl,
+    store: &dyn SparqlStore,
+    c: &ContainerUrl,
 ) -> Result<(), ResourceError> {
     let iri = node(c.graph_iri())?;
     let rdf_type = node(RDF_TYPE)?;
     let quads = [
-        GroundQuad::new(iri.clone(), rdf_type.clone(), node(LDP_CONTAINER)?, GroundGraphName::DefaultGraph),
-        GroundQuad::new(iri, rdf_type, node(LDP_BASIC_CONTAINER)?, GroundGraphName::DefaultGraph),
+        GroundQuad::new(
+            iri.clone(),
+            rdf_type.clone(),
+            node(LDP_CONTAINER)?,
+            GroundGraphName::DefaultGraph,
+        ),
+        GroundQuad::new(
+            iri,
+            rdf_type,
+            node(LDP_BASIC_CONTAINER)?,
+            GroundGraphName::DefaultGraph,
+        ),
     ];
     insert_marked(store, c, &quads).await
 }
@@ -85,11 +96,17 @@ pub async fn ensure_container(
 /// reason as [`ensure_container`]: this module must not be able to leave
 /// content in a graph the store reads as absent.
 pub async fn add_containment(
-    store: &dyn SparqlStore, parent: &ContainerUrl, child_iri: &str,
+    store: &dyn SparqlStore,
+    parent: &ContainerUrl,
+    child_iri: &str,
 ) -> Result<(), ResourceError> {
     let p = node(parent.graph_iri())?;
     let quads = [GroundQuad::new(
-        p, node(LDP_CONTAINS)?, node(child_iri)?, GroundGraphName::DefaultGraph)];
+        p,
+        node(LDP_CONTAINS)?,
+        node(child_iri)?,
+        GroundGraphName::DefaultGraph,
+    )];
     insert_marked(store, parent, &quads).await
 }
 
@@ -102,26 +119,33 @@ pub async fn add_containment(
 /// joins them; this function keeps the shape of the containment triple here,
 /// where [`add_containment`] writes it.
 pub(crate) fn containment_removal(
-    parent: &ContainerUrl, child_iri: &str,
+    parent: &ContainerUrl,
+    child_iri: &str,
 ) -> Result<String, ResourceError> {
     let p = parent.graph_iri();
     let c = node(child_iri)?;
-    Ok(format!("DELETE DATA {{ GRAPH <{p}> {{ <{p}> <{LDP_CONTAINS}> {c} }} }}"))
+    Ok(format!(
+        "DELETE DATA {{ GRAPH <{p}> {{ <{p}> <{LDP_CONTAINS}> {c} }} }}"
+    ))
 }
 
 pub async fn container_is_empty(
-    store: &dyn SparqlStore, c: &ContainerUrl,
+    store: &dyn SparqlStore,
+    c: &ContainerUrl,
 ) -> Result<bool, ResourceError> {
     let c = c.graph_iri();
-    let triples = store.query_triples(&format!(
-        "CONSTRUCT {{ <{c}> <{LDP_CONTAINS}> ?x }} \
+    let triples = store
+        .query_triples(&format!(
+            "CONSTRUCT {{ <{c}> <{LDP_CONTAINS}> ?x }} \
          WHERE {{ GRAPH <{c}> {{ <{c}> <{LDP_CONTAINS}> ?x }} }}",
-    )).await?;
+        ))
+        .await?;
     Ok(triples.is_empty())
 }
 
 pub async fn provision_root(
-    store: &dyn SparqlStore, root: &ContainerUrl,
+    store: &dyn SparqlStore,
+    root: &ContainerUrl,
 ) -> Result<(), ResourceError> {
     ensure_container(store, root).await
 }
@@ -138,14 +162,21 @@ pub async fn provision_root(
 pub fn type_link_requests_container(link: &str) -> bool {
     link.split(',').any(|value| {
         let value = value.trim();
-        let Some(rest) = value.strip_prefix('<') else { return false };
-        let Some((target, params)) = rest.split_once('>') else { return false };
+        let Some(rest) = value.strip_prefix('<') else {
+            return false;
+        };
+        let Some((target, params)) = rest.split_once('>') else {
+            return false;
+        };
         if target != LDP_CONTAINER && target != LDP_BASIC_CONTAINER {
             return false;
         }
         params.split(';').any(|p| match p.split_once('=') {
-            Some((name, v)) if name.trim().eq_ignore_ascii_case("rel") =>
-                v.trim().trim_matches('"').split_whitespace().any(|t| t == "type"),
+            Some((name, v)) if name.trim().eq_ignore_ascii_case("rel") => v
+                .trim()
+                .trim_matches('"')
+                .split_whitespace()
+                .any(|t| t == "type"),
             _ => false,
         })
     })
@@ -155,7 +186,9 @@ pub fn type_link_requests_container(link: &str) -> bool {
 /// Drops anything outside `[A-Za-z0-9._-]`; falls back to a fresh uuid v4
 /// if no slug was given or nothing survives sanitization.
 pub fn child_name(slug: Option<&str>) -> String {
-    let cleaned: String = slug.unwrap_or("").chars()
+    let cleaned: String = slug
+        .unwrap_or("")
+        .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
         .collect();
     if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
@@ -174,7 +207,9 @@ mod tests {
         store::OxigraphStore,
     };
 
-    fn sp() -> StorageSpace { StorageSpace::new("https://pod.toph.so/").unwrap() }
+    fn sp() -> StorageSpace {
+        StorageSpace::new("https://pod.toph.so/").unwrap()
+    }
 
     fn container(path: &str) -> ContainerUrl {
         match sp().resolve(path).unwrap() {
@@ -204,8 +239,15 @@ mod tests {
             Triple::new(subject(&other), subject(RDF_TYPE), subject(LDP_CONTAINER)),
         ];
         let out = without_server_managed(triples, &c);
-        assert_eq!(out, vec![Triple::new(subject(&other), subject(RDF_TYPE), subject(LDP_CONTAINER))],
-            "only the container's own rdf:type pair is server-managed; <#x>'s survives");
+        assert_eq!(
+            out,
+            vec![Triple::new(
+                subject(&other),
+                subject(RDF_TYPE),
+                subject(LDP_CONTAINER)
+            )],
+            "only the container's own rdf:type pair is server-managed; <#x>'s survives"
+        );
     }
 
     #[tokio::test]
@@ -216,7 +258,10 @@ mod tests {
         assert!(container_is_empty(&store, &c).await.unwrap());
         add_containment(&store, &c, &iri("/c/x")).await.unwrap();
         assert!(!container_is_empty(&store, &c).await.unwrap());
-        store.update(&containment_removal(&c, &iri("/c/x")).unwrap()).await.unwrap();
+        store
+            .update(&containment_removal(&c, &iri("/c/x")).unwrap())
+            .await
+            .unwrap();
         assert!(container_is_empty(&store, &c).await.unwrap());
     }
 
@@ -232,12 +277,17 @@ mod tests {
         assert!(!exists(&store, &c).await.unwrap());
 
         ensure_container(&store, &c).await.unwrap();
-        assert!(exists(&store, &c).await.unwrap(), "a created container exists");
+        assert!(
+            exists(&store, &c).await.unwrap(),
+            "a created container exists"
+        );
 
         add_containment(&store, &c, &iri("/c/x")).await.unwrap();
         ensure_container(&store, &c).await.unwrap();
-        assert!(!container_is_empty(&store, &c).await.unwrap(),
-            "re-ensuring must not erase members");
+        assert!(
+            !container_is_empty(&store, &c).await.unwrap(),
+            "re-ensuring must not erase members"
+        );
     }
 
     #[tokio::test]
@@ -254,13 +304,16 @@ mod tests {
     #[test]
     fn type_link_recognizes_the_container_types() {
         assert!(type_link_requests_container(
-            "<http://www.w3.org/ns/ldp#BasicContainer>; rel=\"type\""));
+            "<http://www.w3.org/ns/ldp#BasicContainer>; rel=\"type\""
+        ));
         assert!(type_link_requests_container(
-            "<http://www.w3.org/ns/ldp#Container>; rel=type"));
+            "<http://www.w3.org/ns/ldp#Container>; rel=type"
+        ));
         // One value among several, and a multi-token rel.
         assert!(type_link_requests_container(
             "<https://example.org/a>; rel=\"describedby\", \
-             <http://www.w3.org/ns/ldp#BasicContainer>; rel=\"foo type\""));
+             <http://www.w3.org/ns/ldp#BasicContainer>; rel=\"foo type\""
+        ));
     }
 
     #[test]
@@ -268,13 +321,16 @@ mod tests {
         assert!(!type_link_requests_container(""));
         // rel other than `type`
         assert!(!type_link_requests_container(
-            "<http://www.w3.org/ns/ldp#BasicContainer>; rel=\"describedby\""));
+            "<http://www.w3.org/ns/ldp#BasicContainer>; rel=\"describedby\""
+        ));
         // a type that is not a container
         assert!(!type_link_requests_container(
-            "<http://www.w3.org/ns/ldp#Resource>; rel=\"type\""));
+            "<http://www.w3.org/ns/ldp#Resource>; rel=\"type\""
+        ));
         // the IRI must be the link target, not loose text
         assert!(!type_link_requests_container(
-            "<https://example.org/x>; rel=\"type\"; title=\"http://www.w3.org/ns/ldp#Container\""));
+            "<https://example.org/x>; rel=\"type\"; title=\"http://www.w3.org/ns/ldp#Container\""
+        ));
     }
 
     #[test]

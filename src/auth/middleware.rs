@@ -123,12 +123,25 @@ pub async fn auth_layer(State(st): State<AppState>, mut req: Request, next: Next
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{Router, routing::get, body::Body, extract::Extension,
-        http::{Request, StatusCode, header}, response::IntoResponse};
-    use tower::ServiceExt;
+    use crate::{
+        auth::{
+            jwks::StaticJwksResolver,
+            testsupport::{TestClient, TestIdp},
+            Agent,
+        },
+        space::StorageSpace,
+        store::OxigraphStore,
+    };
+    use axum::{
+        body::Body,
+        extract::Extension,
+        http::{header, Request, StatusCode},
+        response::IntoResponse,
+        routing::get,
+        Router,
+    };
     use std::sync::Arc;
-    use crate::{space::StorageSpace, store::OxigraphStore,
-        auth::{Agent, jwks::StaticJwksResolver, testsupport::{TestIdp, TestClient}}};
+    use tower::ServiceExt;
 
     // The property the whole DPoP check now rests on: `htu` is the URL as the
     // client put it on the wire, character for character. A percent-escape is
@@ -138,7 +151,10 @@ mod tests {
     fn derive_htu_is_the_wire_form_of_the_request_path() {
         let space = StorageSpace::new("https://pod.toph.so/").unwrap();
         assert_eq!(derive_htu(&space, "/a%2Fb"), "https://pod.toph.so/a%2Fb");
-        assert_eq!(derive_htu(&space, "/caf%C3%A9"), "https://pod.toph.so/caf%C3%A9");
+        assert_eq!(
+            derive_htu(&space, "/caf%C3%A9"),
+            "https://pod.toph.so/caf%C3%A9"
+        );
         assert_eq!(derive_htu(&space, "/a%41"), "https://pod.toph.so/a%41");
         assert_eq!(derive_htu(&space, "/a%2541"), "https://pod.toph.so/a%2541");
         assert_ne!(derive_htu(&space, "/a%41"), derive_htu(&space, "/a%2541"));
@@ -153,11 +169,26 @@ mod tests {
     #[test]
     fn derive_htu_agrees_with_the_graph_iri_for_unescaped_paths() {
         let space = StorageSpace::new("https://pod.toph.so/").unwrap();
-        for path in ["/", "/foo", "/box/", "/a/b/c", "/.aux/.acl", "/.aux/foo.acl",
-                     "/.aux/box/.acl", "/.auxiliary"] {
+        for path in [
+            "/",
+            "/foo",
+            "/box/",
+            "/a/b/c",
+            "/.aux/.acl",
+            "/.aux/foo.acl",
+            "/.aux/box/.acl",
+            "/.auxiliary",
+        ] {
             let target = space.resolve(path).expect("resolvable");
-            assert_eq!(derive_htu(&space, path), target.graph_iri(), "htu for {path}");
-            assert_eq!(derive_htu(&space, path), format!("https://pod.toph.so{path}"));
+            assert_eq!(
+                derive_htu(&space, path),
+                target.graph_iri(),
+                "htu for {path}"
+            );
+            assert_eq!(
+                derive_htu(&space, path),
+                format!("https://pod.toph.so{path}")
+            );
         }
     }
 
@@ -170,7 +201,10 @@ mod tests {
         let space = StorageSpace::new("https://pod.toph.so/").unwrap();
         for path in ["/.aux", "/.aux/", "/.aux/bogus/x", "/foo> bar"] {
             assert!(space.resolve(path).is_err(), "{path} should not resolve");
-            assert_eq!(derive_htu(&space, path), format!("https://pod.toph.so{path}"));
+            assert_eq!(
+                derive_htu(&space, path),
+                format!("https://pod.toph.so{path}")
+            );
         }
     }
 
@@ -187,7 +221,10 @@ mod tests {
     }
 
     async fn whoami(Extension(agent): Extension<Agent>) -> impl IntoResponse {
-        match agent { Agent::Public => "public".to_string(), Agent::WebId(w) => w }
+        match agent {
+            Agent::Public => "public".to_string(),
+            Agent::WebId(w) => w,
+        }
     }
 
     fn app_with(resolver: Arc<dyn crate::auth::jwks::JwksResolver>) -> Router {
@@ -208,16 +245,26 @@ mod tests {
                 "https://pod.toph.so/",
             )),
         };
-        Router::new().route("/{*path}", get(whoami))
-            .layer(axum::middleware::from_fn_with_state(state.clone(), auth_layer))
+        Router::new()
+            .route("/{*path}", get(whoami))
+            .layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                auth_layer,
+            ))
             .with_state(state)
     }
 
     #[tokio::test]
     async fn no_credentials_passes_as_public() {
         let idp = TestIdp::new();
-        let app = app_with(Arc::new(StaticJwksResolver::new("https://idp.example/", idp.jwks())));
-        let res = app.oneshot(Request::builder().uri("/foo").body(Body::empty()).unwrap()).await.unwrap();
+        let app = app_with(Arc::new(StaticJwksResolver::new(
+            "https://idp.example/",
+            idp.jwks(),
+        )));
+        let res = app
+            .oneshot(Request::builder().uri("/foo").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
     }
 
@@ -225,13 +272,26 @@ mod tests {
     async fn tampered_token_is_401() {
         let idp = TestIdp::new();
         let client = TestClient::new();
-        let app = app_with(Arc::new(StaticJwksResolver::new("https://idp.example/", idp.jwks())));
-        let mut at = idp.mint_access_token("https://alice.example/card#me", &client.jkt(), 9_999_999_999);
+        let app = app_with(Arc::new(StaticJwksResolver::new(
+            "https://idp.example/",
+            idp.jwks(),
+        )));
+        let mut at = idp.mint_access_token(
+            "https://alice.example/card#me",
+            &client.jkt(),
+            9_999_999_999,
+        );
         at.push('x'); // corrupt the signature
         let proof = client.mint_dpop("https://pod.toph.so/foo", "GET", 1_000, "jti-http");
-        let req = Request::builder().uri("/foo")
+        let req = Request::builder()
+            .uri("/foo")
             .header(header::AUTHORIZATION, format!("DPoP {at}"))
-            .header("dpop", proof).body(Body::empty()).unwrap();
-        assert_eq!(app.oneshot(req).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+            .header("dpop", proof)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.oneshot(req).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
     }
 }

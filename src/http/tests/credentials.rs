@@ -33,7 +33,8 @@ async fn crawl(f: &Fixture) -> (Vec<String>, String) {
         assert!(visited.len() < 200, "the crawl does not end: {visited:?}");
         visited.push(path.clone());
         for accept in ACCEPTS {
-            let req = f.owner_request("GET", &path)
+            let req = f
+                .owner_request("GET", &path)
                 .header(header::ACCEPT, accept)
                 .body(Body::empty())
                 .unwrap();
@@ -42,7 +43,9 @@ async fn crawl(f: &Fixture) -> (Vec<String>, String) {
             text.push_str(&body_string(res).await);
             for (at, _) in text.match_indices(base) {
                 let rest = &text[at + base.len()..];
-                let end = rest.find(|c: char| "<>\"' \n\t#,;".contains(c)).unwrap_or(rest.len());
+                let end = rest
+                    .find(|c: char| "<>\"' \n\t#,;".contains(c))
+                    .unwrap_or(rest.len());
                 let found = rest[..end].to_string();
                 if found.starts_with('/') && !visited.contains(&found) {
                     queue.push(found);
@@ -57,22 +60,39 @@ async fn crawl(f: &Fixture) -> (Vec<String>, String) {
 #[tokio::test]
 async fn a_full_read_of_the_pod_shows_no_credential() {
     let f = fixture().await;
-    f.put_turtle("/notes/today.ttl", "<#it> <http://schema.org/name> \"x\" .").await;
-    f.put_blob("/pics/a.png", "image/png", b"\x89PNG not really").await;
+    f.put_turtle("/notes/today.ttl", "<#it> <http://schema.org/name> \"x\" .")
+        .await;
+    f.put_blob("/pics/a.png", "image/png", b"\x89PNG not really")
+        .await;
 
-    crate::account::set_password(f.store.as_ref(), PASSWORD).await.unwrap();
+    crate::account::set_password(f.store.as_ref(), PASSWORD)
+        .await
+        .unwrap();
     let passkey = crate::account::test_passkey(7);
-    crate::account::add_passkey(f.store.as_ref(), "laptop", &passkey).await.unwrap();
+    crate::account::add_passkey(f.store.as_ref(), "laptop", &passkey)
+        .await
+        .unwrap();
     let app = "https://app.example/client-id-for-the-crawl";
-    crate::account::approve(f.store.as_ref(), app, std::time::SystemTime::now()).await.unwrap();
+    crate::account::approve(f.store.as_ref(), app, std::time::SystemTime::now())
+        .await
+        .unwrap();
     let registered = crate::account::register(
         f.store.as_ref(),
         &serde_json::json!({ "redirect_uris": ["https://registered.example/cb"] }),
         std::time::SystemTime::now(),
-    ).await.unwrap();
-    let grant = crate::account::RefreshGrant::start(app, "jkt-of-the-crawl", "openid webid offline_access",
-        std::time::SystemTime::now(), std::time::SystemTime::now());
-    let refresh = crate::account::issue_refresh(f.store.as_ref(), &grant).await.unwrap();
+    )
+    .await
+    .unwrap();
+    let grant = crate::account::RefreshGrant::start(
+        app,
+        "jkt-of-the-crawl",
+        "openid webid offline_access",
+        std::time::SystemTime::now(),
+        std::time::SystemTime::now(),
+    );
+    let refresh = crate::account::issue_refresh(f.store.as_ref(), &grant)
+        .await
+        .unwrap();
     let refresh_hash = {
         use sha2::Digest as _;
         hex::encode(sha2::Sha256::digest(refresh.as_bytes()))
@@ -82,10 +102,14 @@ async fn a_full_read_of_the_pod_shows_no_credential() {
     let session_id = browser.cookie("qp_session").expect("signed in").to_owned();
     let session = super::sign_in::session_of(&f, &browser).await.unwrap();
 
-    let phc = f.store.query_solutions(&format!(
+    let phc = f
+        .store
+        .query_solutions(&format!(
         "SELECT ?o WHERE {{ GRAPH <{}> {{ ?s ?p ?o FILTER STRSTARTS(STR(?o), \"$argon2id$\") }} }}",
         crate::account::GRAPH,
-    )).await.unwrap();
+    ))
+        .await
+        .unwrap();
     let phc = match phc.first().and_then(|s| s.get("o")) {
         Some(oxigraph::model::Term::Literal(l)) => l.value().to_owned(),
         other => panic!("no stored hash: {other:?}"),
@@ -96,7 +120,10 @@ async fn a_full_read_of_the_pod_shows_no_credential() {
         ("password", PASSWORD.to_string()),
         ("password hash", phc.clone()),
         ("argon2 marker", "$argon2".to_string()),
-        ("credential ID", json["cred"]["cred_id"].as_str().unwrap().to_string()),
+        (
+            "credential ID",
+            json["cred"]["cred_id"].as_str().unwrap().to_string(),
+        ),
         ("public key x", key["x"].as_str().unwrap().to_string()),
         ("public key y", key["y"].as_str().unwrap().to_string()),
         ("credential record", "webauthnCredential".to_string()),
@@ -116,10 +143,23 @@ async fn a_full_read_of_the_pod_shows_no_credential() {
     ];
 
     let (visited, seen) = crawl(&f).await;
-    for path in ["/", "/notes/", "/notes/today.ttl", "/pics/", "/pics/a.png", "/.aux/.acl"] {
-        assert!(visited.iter().any(|v| v == path), "the crawl missed {path}: {visited:?}");
+    for path in [
+        "/",
+        "/notes/",
+        "/notes/today.ttl",
+        "/pics/",
+        "/pics/a.png",
+        "/.aux/.acl",
+    ] {
+        assert!(
+            visited.iter().any(|v| v == path),
+            "the crawl missed {path}: {visited:?}"
+        );
     }
     for (what, secret) in secrets {
-        assert!(!seen.contains(&secret), "an LDP response carries the {what}");
+        assert!(
+            !seen.contains(&secret),
+            "an LDP response carries the {what}"
+        );
     }
 }

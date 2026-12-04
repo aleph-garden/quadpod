@@ -9,8 +9,9 @@ use super::fixture::*;
 // `impl IntoResponse for Denial`'s exhaustive match, not this list.
 #[tokio::test]
 async fn every_denial_renders_as_the_answer_its_kind_earns() {
-    let store_failed =
-        ResourceError::Store(crate::store::StoreError::Backend("oxigraph exploded".into()));
+    let store_failed = ResourceError::Store(crate::store::StoreError::Backend(
+        "oxigraph exploded".into(),
+    ));
     let cases = [
         (Denial::Unauthenticated, StatusCode::UNAUTHORIZED, "", true),
         (Denial::Forbidden, StatusCode::FORBIDDEN, "", false),
@@ -20,19 +21,30 @@ async fn every_denial_renders_as_the_answer_its_kind_earns() {
             AUX_SUBJECT_MISSING_MESSAGE,
             false,
         ),
-        (Denial::SlashPair, StatusCode::CONFLICT, SLASH_PAIR_MESSAGE, false),
+        (
+            Denial::SlashPair,
+            StatusCode::CONFLICT,
+            SLASH_PAIR_MESSAGE,
+            false,
+        ),
         // The literal, not the constant: what a client is told when the
         // store fails is the contract `tests/observability.rs` pins from
         // the outside, and it must not name the cause.
-        (Denial::Store(store_failed), StatusCode::INTERNAL_SERVER_ERROR,
-            "internal server error", false),
+        (
+            Denial::Store(store_failed),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal server error",
+            false,
+        ),
     ];
     for (denial, status, body, challenge) in cases {
         let what = format!("{denial:?}");
         let res = denial.into_response();
         assert_eq!(res.status(), status, "{what}");
         assert_eq!(
-            res.headers().get(header::WWW_AUTHENTICATE).map(|v| v.to_str().unwrap()),
+            res.headers()
+                .get(header::WWW_AUTHENTICATE)
+                .map(|v| v.to_str().unwrap()),
             challenge.then_some(DPOP_CHALLENGE),
             "only an unauthenticated caller is told which credential would help: {what}"
         );
@@ -43,9 +55,17 @@ async fn every_denial_renders_as_the_answer_its_kind_earns() {
 #[tokio::test]
 async fn anonymous_get_is_401_with_a_challenge() {
     let f = fixture().await;
-    let res = f.app.oneshot(
-        Request::builder().method("GET").uri("/foo").body(Body::empty()).unwrap()
-    ).await.unwrap();
+    let res = f
+        .app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/foo")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
     assert!(res.headers().get(header::WWW_AUTHENTICATE).is_some());
 }
@@ -58,9 +78,19 @@ async fn authenticated_stranger_is_403() {
     // stopped by authorization.
     let stranger = "https://bob.example/card#me";
     let stranger_app = f.app_also_trusting(stranger);
-    let req = f.sign(Request::builder().method("GET").uri("/foo"), stranger, "GET", "/foo")
-        .body(Body::empty()).unwrap();
-    assert_eq!(stranger_app.oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
+    let req = f
+        .sign(
+            Request::builder().method("GET").uri("/foo"),
+            stranger,
+            "GET",
+            "/foo",
+        )
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        stranger_app.oneshot(req).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
 }
 
 // The denial must not depend on whether the resource exists, otherwise
@@ -68,17 +98,41 @@ async fn authenticated_stranger_is_403() {
 #[tokio::test]
 async fn denial_does_not_reveal_existence() {
     let f = fixture().await;
-    let put = f.owner_request("PUT", "/secret")
+    let put = f
+        .owner_request("PUT", "/secret")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"s\" .")).unwrap();
-    assert_eq!(f.app.clone().oneshot(put).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from("<#it> <http://schema.org/name> \"s\" ."))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
-    let existing = f.app.clone().oneshot(
-        Request::builder().method("GET").uri("/secret").body(Body::empty()).unwrap()
-    ).await.unwrap().status();
-    let absent = f.app.oneshot(
-        Request::builder().method("GET").uri("/does-not-exist").body(Body::empty()).unwrap()
-    ).await.unwrap().status();
+    let existing = f
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/secret")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .status();
+    let absent = f
+        .app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/does-not-exist")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .status();
     assert_eq!(existing, absent);
     assert_eq!(existing, StatusCode::UNAUTHORIZED);
 }
@@ -87,36 +141,76 @@ async fn denial_does_not_reveal_existence() {
 async fn owner_can_grant_another_agent_read_via_an_acl() {
     let f = fixture().await;
     let bob = "https://bob.example/card#me";
-    let put = f.owner_request("PUT", "/shared")
+    let put = f
+        .owner_request("PUT", "/shared")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"shared\" .")).unwrap();
-    assert_eq!(f.app.clone().oneshot(put).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from("<#it> <http://schema.org/name> \"shared\" ."))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     let acl_body = format!(
         "<#bob> <http://www.w3.org/ns/auth/acl#agent> <{bob}> ; \
          <http://www.w3.org/ns/auth/acl#accessTo> <https://pod.toph.so/shared> ; \
          <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Read> ."
     );
-    let put_acl = f.owner_request("PUT", "/.aux/shared.acl")
+    let put_acl = f
+        .owner_request("PUT", "/.aux/shared.acl")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(acl_body)).unwrap();
-    assert_eq!(f.app.clone().oneshot(put_acl).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(acl_body))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put_acl).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     // Bob (a verified WebID) may now read it, but still may not write it.
     let bob_app = f.app_also_trusting(bob);
-    let read = f.sign(Request::builder().method("GET").uri("/shared"), bob, "GET", "/shared")
-        .body(Body::empty()).unwrap();
-    assert_eq!(bob_app.clone().oneshot(read).await.unwrap().status(), StatusCode::OK);
+    let read = f
+        .sign(
+            Request::builder().method("GET").uri("/shared"),
+            bob,
+            "GET",
+            "/shared",
+        )
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        bob_app.clone().oneshot(read).await.unwrap().status(),
+        StatusCode::OK
+    );
 
-    let write = f.sign(Request::builder().method("PUT").uri("/shared"), bob, "PUT", "/shared")
+    let write = f
+        .sign(
+            Request::builder().method("PUT").uri("/shared"),
+            bob,
+            "PUT",
+            "/shared",
+        )
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"hijacked\" .")).unwrap();
-    assert_eq!(bob_app.clone().oneshot(write).await.unwrap().status(), StatusCode::FORBIDDEN);
+        .body(Body::from("<#it> <http://schema.org/name> \"hijacked\" ."))
+        .unwrap();
+    assert_eq!(
+        bob_app.clone().oneshot(write).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
 
     // Bob has Read on the resource but no Control, so its ACL stays hidden.
-    let read_acl = f.sign(Request::builder().method("GET").uri("/.aux/shared.acl"), bob, "GET", "/.aux/shared.acl")
-        .body(Body::empty()).unwrap();
-    assert_eq!(bob_app.oneshot(read_acl).await.unwrap().status(), StatusCode::FORBIDDEN);
+    let read_acl = f
+        .sign(
+            Request::builder().method("GET").uri("/.aux/shared.acl"),
+            bob,
+            "GET",
+            "/.aux/shared.acl",
+        )
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        bob_app.oneshot(read_acl).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
 }
 
 // Most of this suite authenticates as OWNER, who holds every mode
@@ -146,16 +240,31 @@ async fn creating_a_resource_needs_append_on_the_parent_not_just_write_on_the_ta
          <http://www.w3.org/ns/auth/acl#default> <https://pod.toph.so/> ; \
          <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Write> ."
     );
-    let put_acl = f.owner_request("PUT", "/.aux/.acl")
+    let put_acl = f
+        .owner_request("PUT", "/.aux/.acl")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(acl_body)).unwrap();
-    assert_eq!(f.app.clone().oneshot(put_acl).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(acl_body))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put_acl).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     let bob_app = f.app_also_trusting(bob);
-    let create = f.sign(Request::builder().method("PUT").uri("/newfile"), bob, "PUT", "/newfile")
+    let create = f
+        .sign(
+            Request::builder().method("PUT").uri("/newfile"),
+            bob,
+            "PUT",
+            "/newfile",
+        )
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap();
-    assert_eq!(bob_app.oneshot(create).await.unwrap().status(), StatusCode::FORBIDDEN);
+        .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+        .unwrap();
+    assert_eq!(
+        bob_app.oneshot(create).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
 }
 
 // Mirrors the put_impl case above: Bob holds Write directly on an
@@ -166,25 +275,45 @@ async fn creating_a_resource_needs_append_on_the_parent_not_just_write_on_the_ta
 async fn deleting_a_resource_needs_write_on_the_parent_not_just_the_target() {
     let f = fixture().await;
     let bob = "https://bob.example/card#me";
-    let put = f.owner_request("PUT", "/target")
+    let put = f
+        .owner_request("PUT", "/target")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap();
-    assert_eq!(f.app.clone().oneshot(put).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     let acl_body = format!(
         "<#bob> <http://www.w3.org/ns/auth/acl#agent> <{bob}> ; \
          <http://www.w3.org/ns/auth/acl#accessTo> <https://pod.toph.so/target> ; \
          <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Write> ."
     );
-    let put_acl = f.owner_request("PUT", "/.aux/target.acl")
+    let put_acl = f
+        .owner_request("PUT", "/.aux/target.acl")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(acl_body)).unwrap();
-    assert_eq!(f.app.clone().oneshot(put_acl).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(acl_body))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put_acl).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     let bob_app = f.app_also_trusting(bob);
-    let del = f.sign(Request::builder().method("DELETE").uri("/target"), bob, "DELETE", "/target")
-        .body(Body::empty()).unwrap();
-    assert_eq!(bob_app.oneshot(del).await.unwrap().status(), StatusCode::FORBIDDEN);
+    let del = f
+        .sign(
+            Request::builder().method("DELETE").uri("/target"),
+            bob,
+            "DELETE",
+            "/target",
+        )
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        bob_app.oneshot(del).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
 }
 
 // post_impl's container-level check requires Mode::Append specifically,
@@ -198,10 +327,15 @@ async fn deleting_a_resource_needs_write_on_the_parent_not_just_the_target() {
 async fn posting_into_a_container_needs_append_not_just_read() {
     let f = fixture().await;
     let bob = "https://bob.example/card#me";
-    let mk = f.owner_request("PUT", "/mailroom/")
+    let mk = f
+        .owner_request("PUT", "/mailroom/")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("")).unwrap();
-    assert_eq!(f.app.clone().oneshot(mk).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(""))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(mk).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     let acl_body = format!(
         "<#bob-read> <http://www.w3.org/ns/auth/acl#agent> <{bob}> ; \
@@ -211,17 +345,32 @@ async fn posting_into_a_container_needs_append_not_just_read() {
          <http://www.w3.org/ns/auth/acl#default> <https://pod.toph.so/mailroom/> ; \
          <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Append> ."
     );
-    let put_acl = f.owner_request("PUT", "/.aux/mailroom/.acl")
+    let put_acl = f
+        .owner_request("PUT", "/.aux/mailroom/.acl")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(acl_body)).unwrap();
-    assert_eq!(f.app.clone().oneshot(put_acl).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(acl_body))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put_acl).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     let bob_app = f.app_also_trusting(bob);
-    let post = f.sign(Request::builder().method("POST").uri("/mailroom/"), bob, "POST", "/mailroom/")
+    let post = f
+        .sign(
+            Request::builder().method("POST").uri("/mailroom/"),
+            bob,
+            "POST",
+            "/mailroom/",
+        )
         .header(header::CONTENT_TYPE, "text/turtle")
         .header("slug", "note")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap();
-    assert_eq!(bob_app.oneshot(post).await.unwrap().status(), StatusCode::FORBIDDEN);
+        .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+        .unwrap();
+    assert_eq!(
+        bob_app.oneshot(post).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
 }
 
 // This test used to assert a 400: an empty body meant DROP-and-insert-
@@ -235,10 +384,15 @@ async fn posting_into_a_container_needs_append_not_just_read() {
 async fn an_emptied_acl_revokes_rather_than_falling_back_to_the_ancestor() {
     let f = fixture().await;
     let bob = "https://bob.example/card#me";
-    let mk = f.owner_request("PUT", "/box/")
+    let mk = f
+        .owner_request("PUT", "/box/")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("")).unwrap();
-    assert_eq!(f.app.clone().oneshot(mk).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(""))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(mk).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     let acl_body = format!(
         "<#owner> <http://www.w3.org/ns/auth/acl#agent> <{OWNER}> ; \
@@ -249,15 +403,25 @@ async fn an_emptied_acl_revokes_rather_than_falling_back_to_the_ancestor() {
          <http://www.w3.org/ns/auth/acl#accessTo> <https://pod.toph.so/box/> ; \
          <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Read> ."
     );
-    let put_acl = f.owner_request("PUT", "/.aux/box/.acl")
+    let put_acl = f
+        .owner_request("PUT", "/.aux/box/.acl")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(acl_body)).unwrap();
-    assert_eq!(f.app.clone().oneshot(put_acl).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(acl_body))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put_acl).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
-    let wipe = f.owner_request("PUT", "/.aux/box/.acl")
+    let wipe = f
+        .owner_request("PUT", "/.aux/box/.acl")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("")).unwrap();
-    assert_eq!(f.app.clone().oneshot(wipe).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(""))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(wipe).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     // The ACL still exists (it is now the policy "nothing is granted
     // here"), so the walk stops at it and the root's acl:default rules
@@ -268,13 +432,33 @@ async fn an_emptied_acl_revokes_rather_than_falling_back_to_the_ancestor() {
         "the emptied ACL must exist and grant nothing"
     );
     let bob_app = f.app_also_trusting(bob);
-    let read = f.sign(Request::builder().method("GET").uri("/box/"), bob, "GET", "/box/")
-        .body(Body::empty()).unwrap();
-    assert_eq!(bob_app.clone().oneshot(read).await.unwrap().status(), StatusCode::FORBIDDEN);
-    let write = f.sign(Request::builder().method("PUT").uri("/box/note"), bob, "PUT", "/box/note")
+    let read = f
+        .sign(
+            Request::builder().method("GET").uri("/box/"),
+            bob,
+            "GET",
+            "/box/",
+        )
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        bob_app.clone().oneshot(read).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    let write = f
+        .sign(
+            Request::builder().method("PUT").uri("/box/note"),
+            bob,
+            "PUT",
+            "/box/note",
+        )
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap();
-    assert_eq!(bob_app.oneshot(write).await.unwrap().status(), StatusCode::FORBIDDEN);
+        .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+        .unwrap();
+    assert_eq!(
+        bob_app.oneshot(write).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
 
     // ...and the owner locked themselves out of the subtree too, which is
     // what an empty ACL means, including of DELETE, which needs Control
@@ -283,7 +467,10 @@ async fn an_emptied_acl_revokes_rather_than_falling_back_to_the_ancestor() {
     // root has an operator-level escape hatch (`--reset-root-acl`, see
     // `wac::provision::provision_root_acl`).
     let owner_read = f.owner_request("GET", "/box/").body(Body::empty()).unwrap();
-    assert_eq!(f.app.clone().oneshot(owner_read).await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        f.app.clone().oneshot(owner_read).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
 }
 
 // The exception that keeps LDP working: a container's type triples come
@@ -291,11 +478,19 @@ async fn an_emptied_acl_revokes_rather_than_falling_back_to_the_ancestor() {
 #[tokio::test]
 async fn empty_body_put_on_a_container_still_creates_it() {
     let f = fixture().await;
-    let mk = f.owner_request("PUT", "/somecontainer/")
+    let mk = f
+        .owner_request("PUT", "/somecontainer/")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("")).unwrap();
-    assert_eq!(f.app.clone().oneshot(mk).await.unwrap().status(), StatusCode::CREATED);
-    let get = f.owner_request("GET", "/somecontainer/").body(Body::empty()).unwrap();
+        .body(Body::from(""))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(mk).await.unwrap().status(),
+        StatusCode::CREATED
+    );
+    let get = f
+        .owner_request("GET", "/somecontainer/")
+        .body(Body::empty())
+        .unwrap();
     let res = f.app.oneshot(get).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     assert!(body_string(res).await.contains("ldp#BasicContainer"));
@@ -311,10 +506,15 @@ async fn empty_body_put_on_a_container_still_creates_it() {
 async fn creating_a_deep_resource_needs_append_on_every_ancestor_it_materializes() {
     let f = fixture().await;
     let bob = "https://bob.example/card#me";
-    let mk = f.owner_request("PUT", "/box/")
+    let mk = f
+        .owner_request("PUT", "/box/")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("")).unwrap();
-    assert_eq!(f.app.clone().oneshot(mk).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(""))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(mk).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     let acl_body = format!(
         "<#owner> <http://www.w3.org/ns/auth/acl#agent> <{OWNER}> ; \
@@ -327,19 +527,35 @@ async fn creating_a_deep_resource_needs_append_on_every_ancestor_it_materializes
          <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Read>, \
            <http://www.w3.org/ns/auth/acl#Write>, <http://www.w3.org/ns/auth/acl#Append> ."
     );
-    let put_acl = f.owner_request("PUT", "/.aux/box/.acl")
+    let put_acl = f
+        .owner_request("PUT", "/.aux/box/.acl")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(acl_body)).unwrap();
-    assert_eq!(f.app.clone().oneshot(put_acl).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(acl_body))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put_acl).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     let bob_app = f.app_also_trusting(bob);
-    let deep = || f.sign(Request::builder().method("PUT").uri("/box/sub/file"), bob, "PUT", "/box/sub/file")
+    let deep = || {
+        f.sign(
+            Request::builder().method("PUT").uri("/box/sub/file"),
+            bob,
+            "PUT",
+            "/box/sub/file",
+        )
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap();
+        .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+        .unwrap()
+    };
 
     // /box/sub/ does not exist yet, so serving this would create it and
     // link it into /box/.
-    assert_eq!(bob_app.clone().oneshot(deep()).await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        bob_app.clone().oneshot(deep()).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
     assert!(
         f.stored("/box/sub/").await.is_none(),
         "the refused request must not have materialized the intermediate container"
@@ -349,11 +565,19 @@ async fn creating_a_deep_resource_needs_append_on_every_ancestor_it_materializes
     // nothing else: once the owner has created /box/sub/ himself, the very
     // same request from Bob succeeds, his Write on the target and Append
     // on /box/sub/ were never in doubt, and /box/ is no longer touched.
-    let mk_sub = f.owner_request("PUT", "/box/sub/")
+    let mk_sub = f
+        .owner_request("PUT", "/box/sub/")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("")).unwrap();
-    assert_eq!(f.app.clone().oneshot(mk_sub).await.unwrap().status(), StatusCode::CREATED);
-    assert_eq!(bob_app.oneshot(deep()).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(""))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(mk_sub).await.unwrap().status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        bob_app.oneshot(deep()).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 }
 
 // The other half of `Guard::materialize`'s exemption, and the one that
@@ -368,14 +592,24 @@ async fn creating_a_deep_resource_needs_append_on_every_ancestor_it_materializes
 async fn overwriting_an_existing_resource_needs_no_append_on_its_container() {
     let f = fixture().await;
     let bob = "https://bob.example/card#me";
-    let mk = f.owner_request("PUT", "/box/")
+    let mk = f
+        .owner_request("PUT", "/box/")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("")).unwrap();
-    assert_eq!(f.app.clone().oneshot(mk).await.unwrap().status(), StatusCode::CREATED);
-    let doc = f.owner_request("PUT", "/box/doc")
+        .body(Body::from(""))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(mk).await.unwrap().status(),
+        StatusCode::CREATED
+    );
+    let doc = f
+        .owner_request("PUT", "/box/doc")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"v1\" .")).unwrap();
-    assert_eq!(f.app.clone().oneshot(doc).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from("<#it> <http://schema.org/name> \"v1\" ."))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(doc).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     let doc_acl_body = format!(
         "<#owner> <http://www.w3.org/ns/auth/acl#agent> <{OWNER}> ; \
@@ -387,24 +621,49 @@ async fn overwriting_an_existing_resource_needs_no_append_on_its_container() {
          <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Read>, \
            <http://www.w3.org/ns/auth/acl#Write> ."
     );
-    let put_doc_acl = f.owner_request("PUT", "/.aux/box/doc.acl")
+    let put_doc_acl = f
+        .owner_request("PUT", "/.aux/box/doc.acl")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(doc_acl_body)).unwrap();
-    assert_eq!(f.app.clone().oneshot(put_doc_acl).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(doc_acl_body))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put_doc_acl).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     // Sanity: Bob holds no Append on /box/, so the CREATED below
     // is the exemption doing the work.
     let bob_app = f.app_also_trusting(bob);
-    let sanity = f.sign(Request::builder().method("POST").uri("/box/"), bob, "POST", "/box/")
+    let sanity = f
+        .sign(
+            Request::builder().method("POST").uri("/box/"),
+            bob,
+            "POST",
+            "/box/",
+        )
         .header(header::CONTENT_TYPE, "text/turtle")
         .header("slug", "note")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap();
-    assert_eq!(bob_app.clone().oneshot(sanity).await.unwrap().status(), StatusCode::FORBIDDEN);
+        .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+        .unwrap();
+    assert_eq!(
+        bob_app.clone().oneshot(sanity).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
 
-    let edit = f.sign(Request::builder().method("PUT").uri("/box/doc"), bob, "PUT", "/box/doc")
+    let edit = f
+        .sign(
+            Request::builder().method("PUT").uri("/box/doc"),
+            bob,
+            "PUT",
+            "/box/doc",
+        )
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"v2\" .")).unwrap();
-    assert_eq!(bob_app.oneshot(edit).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from("<#it> <http://schema.org/name> \"v2\" ."))
+        .unwrap();
+    assert_eq!(
+        bob_app.oneshot(edit).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 }
 
 // An auxiliary is never a containment member, so it can OUTLIVE the
@@ -432,10 +691,15 @@ async fn put_to_an_orphaned_auxiliary_still_needs_append_on_what_it_materializes
     let bob = "https://bob.example/card#me";
 
     for path in ["/box/", "/box/doc"] {
-        let mk = f.owner_request("PUT", path)
+        let mk = f
+            .owner_request("PUT", path)
             .header(header::CONTENT_TYPE, "text/turtle")
-            .body(Body::from("")).unwrap();
-        assert_eq!(f.app.clone().oneshot(mk).await.unwrap().status(), StatusCode::CREATED);
+            .body(Body::from(""))
+            .unwrap();
+        assert_eq!(
+            f.app.clone().oneshot(mk).await.unwrap().status(),
+            StatusCode::CREATED
+        );
     }
 
     // The delegation: Bob may manage access below /box/ and nothing
@@ -450,10 +714,15 @@ async fn put_to_an_orphaned_auxiliary_still_needs_append_on_what_it_materializes
          <http://www.w3.org/ns/auth/acl#default> <https://pod.toph.so/box/> ; \
          <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Control> ."
     );
-    let put_box_acl = f.owner_request("PUT", "/.aux/box/.acl")
+    let put_box_acl = f
+        .owner_request("PUT", "/.aux/box/.acl")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(box_acl_body)).unwrap();
-    assert_eq!(f.app.clone().oneshot(put_box_acl).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(box_acl_body))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put_box_acl).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     // Bob exercises his delegation: a policy for /box/doc naming only
     // himself. Entirely legitimate at this point.
@@ -464,29 +733,49 @@ async fn put_to_an_orphaned_auxiliary_still_needs_append_on_what_it_materializes
          <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Read>, \
            <http://www.w3.org/ns/auth/acl#Write>, <http://www.w3.org/ns/auth/acl#Control> ."
     );
-    let put_doc_acl = f.sign(
-            Request::builder().method("PUT").uri("/.aux/box/doc.acl"), bob, "PUT", "/.aux/box/doc.acl")
+    let put_doc_acl = f
+        .sign(
+            Request::builder().method("PUT").uri("/.aux/box/doc.acl"),
+            bob,
+            "PUT",
+            "/.aux/box/doc.acl",
+        )
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(squat_body.clone())).unwrap();
-    assert_eq!(bob_app.clone().oneshot(put_doc_acl).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(squat_body.clone()))
+        .unwrap();
+    assert_eq!(
+        bob_app.clone().oneshot(put_doc_acl).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     // The orphan, fabricated at the store level: /box/doc's graphs vanish
     // without the cascade ever running, and its containment triple with
     // them so the container becomes deletable.
     let doc = f.url("/box/doc");
-    f.store.update(&format!(
-        "DROP SILENT GRAPH <{}>; DROP SILENT GRAPH <{}>",
-        doc.graph_iri(), crate::resource::sys_graph_iri(&doc),
-    )).await.unwrap();
-    f.store.update(
-        &container::containment_removal(&f.container("/box/"), doc.graph_iri()).unwrap(),
-    ).await.unwrap();
+    f.store
+        .update(&format!(
+            "DROP SILENT GRAPH <{}>; DROP SILENT GRAPH <{}>",
+            doc.graph_iri(),
+            crate::resource::sys_graph_iri(&doc),
+        ))
+        .await
+        .unwrap();
+    f.store
+        .update(&container::containment_removal(&f.container("/box/"), doc.graph_iri()).unwrap())
+        .await
+        .unwrap();
 
     // The owner tidies up, which revokes Bob's delegation by cascading
     // /box/'s own ACL. /box/doc's ACL is a different subject's auxiliary,
     // so nothing reclaims it.
-    let del = f.owner_request("DELETE", "/box/").body(Body::empty()).unwrap();
-    assert_eq!(f.app.clone().oneshot(del).await.unwrap().status(), StatusCode::NO_CONTENT);
+    let del = f
+        .owner_request("DELETE", "/box/")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(del).await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
     assert!(
         f.stored("/.aux/box/.acl").await.is_none(),
         "deleting the container must have revoked the delegation"
@@ -496,27 +785,49 @@ async fn put_to_an_orphaned_auxiliary_still_needs_append_on_what_it_materializes
         "the orphaned auxiliary survives — that is the premise of this test"
     );
     assert!(
-        container::container_is_empty(f.store.as_ref(), &f.container("/")).await.unwrap(),
+        container::container_is_empty(f.store.as_ref(), &f.container("/"))
+            .await
+            .unwrap(),
         "the root must be empty again before the attack"
     );
 
     // Sanity: Bob's own document still grants him Control over its
     // subject, so he passes the check on the target itself. A
     // FORBIDDEN below would otherwise prove nothing.
-    let read = f.sign(
-            Request::builder().method("GET").uri("/.aux/box/doc.acl"), bob, "GET", "/.aux/box/doc.acl")
-        .body(Body::empty()).unwrap();
-    assert_eq!(bob_app.clone().oneshot(read).await.unwrap().status(), StatusCode::OK);
+    let read = f
+        .sign(
+            Request::builder().method("GET").uri("/.aux/box/doc.acl"),
+            bob,
+            "GET",
+            "/.aux/box/doc.acl",
+        )
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        bob_app.clone().oneshot(read).await.unwrap().status(),
+        StatusCode::OK
+    );
 
     // The attack: Bob holds nothing on / or /box/ any more. Serving this
     // would recreate /box/ and write </> ldp:contains </box/>.
-    let attack = f.sign(
-            Request::builder().method("PUT").uri("/.aux/box/doc.acl"), bob, "PUT", "/.aux/box/doc.acl")
+    let attack = f
+        .sign(
+            Request::builder().method("PUT").uri("/.aux/box/doc.acl"),
+            bob,
+            "PUT",
+            "/.aux/box/doc.acl",
+        )
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(squat_body)).unwrap();
-    assert_eq!(bob_app.oneshot(attack).await.unwrap().status(), StatusCode::FORBIDDEN);
+        .body(Body::from(squat_body))
+        .unwrap();
+    assert_eq!(
+        bob_app.oneshot(attack).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
     assert!(
-        container::container_is_empty(f.store.as_ref(), &f.container("/")).await.unwrap(),
+        container::container_is_empty(f.store.as_ref(), &f.container("/"))
+            .await
+            .unwrap(),
         "a refused PUT must not have written a containment triple into the root"
     );
     assert!(
@@ -533,10 +844,15 @@ async fn put_to_an_orphaned_auxiliary_still_needs_append_on_what_it_materializes
 async fn append_only_agent_can_still_post_into_its_inbox() {
     let f = fixture().await;
     let bob = "https://bob.example/card#me";
-    let mk = f.owner_request("PUT", "/inbox/")
+    let mk = f
+        .owner_request("PUT", "/inbox/")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("")).unwrap();
-    assert_eq!(f.app.clone().oneshot(mk).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(""))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(mk).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     // Append on the container itself (acl:accessTo) plus Append for the
     // children it will hold (acl:default). Only the first is what authorizes
@@ -550,17 +866,32 @@ async fn append_only_agent_can_still_post_into_its_inbox() {
          <http://www.w3.org/ns/auth/acl#default> <https://pod.toph.so/inbox/> ; \
          <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Append> ."
     );
-    let put_acl = f.owner_request("PUT", "/.aux/inbox/.acl")
+    let put_acl = f
+        .owner_request("PUT", "/.aux/inbox/.acl")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(acl_body)).unwrap();
-    assert_eq!(f.app.clone().oneshot(put_acl).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(acl_body))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put_acl).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     let bob_app = f.app_also_trusting(bob);
-    let post = f.sign(Request::builder().method("POST").uri("/inbox/"), bob, "POST", "/inbox/")
+    let post = f
+        .sign(
+            Request::builder().method("POST").uri("/inbox/"),
+            bob,
+            "POST",
+            "/inbox/",
+        )
         .header(header::CONTENT_TYPE, "text/turtle")
         .header("slug", "note")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap();
-    assert_eq!(bob_app.oneshot(post).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+        .unwrap();
+    assert_eq!(
+        bob_app.oneshot(post).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 }
 
 // A POST authorizes an operation on the CONTAINER: the server allocates the
@@ -579,10 +910,15 @@ async fn append_only_agent_can_still_post_into_its_inbox() {
 async fn post_needs_only_access_to_append_on_the_container() {
     let f = fixture().await;
     let bob = "https://bob.example/card#me";
-    let mk = f.owner_request("PUT", "/inbox/")
+    let mk = f
+        .owner_request("PUT", "/inbox/")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("")).unwrap();
-    assert_eq!(f.app.clone().oneshot(mk).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(""))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(mk).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     // Deliberately no `acl:default` rule: nothing grants the child anything.
     let acl_body = format!(
@@ -590,17 +926,32 @@ async fn post_needs_only_access_to_append_on_the_container() {
          <http://www.w3.org/ns/auth/acl#accessTo> <https://pod.toph.so/inbox/> ; \
          <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Append> ."
     );
-    let put_acl = f.owner_request("PUT", "/.aux/inbox/.acl")
+    let put_acl = f
+        .owner_request("PUT", "/.aux/inbox/.acl")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(acl_body)).unwrap();
-    assert_eq!(f.app.clone().oneshot(put_acl).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(acl_body))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put_acl).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     let bob_app = f.app_also_trusting(bob);
-    let post = f.sign(Request::builder().method("POST").uri("/inbox/"), bob, "POST", "/inbox/")
+    let post = f
+        .sign(
+            Request::builder().method("POST").uri("/inbox/"),
+            bob,
+            "POST",
+            "/inbox/",
+        )
         .header(header::CONTENT_TYPE, "text/turtle")
         .header("slug", "note")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap();
-    assert_eq!(bob_app.oneshot(post).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+        .unwrap();
+    assert_eq!(
+        bob_app.oneshot(post).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 }
 
 // The other direction of the same rule, and the reason the check above cannot
@@ -612,10 +963,15 @@ async fn post_needs_only_access_to_append_on_the_container() {
 async fn post_is_refused_when_append_is_granted_only_to_the_children() {
     let f = fixture().await;
     let bob = "https://bob.example/card#me";
-    let mk = f.owner_request("PUT", "/inbox/")
+    let mk = f
+        .owner_request("PUT", "/inbox/")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("")).unwrap();
-    assert_eq!(f.app.clone().oneshot(mk).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(""))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(mk).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     // The mirror of the test above: `acl:default` and nothing else. Bob may do
     // as he likes below the container; the container itself grants him nothing.
@@ -625,17 +981,32 @@ async fn post_is_refused_when_append_is_granted_only_to_the_children() {
          <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Append> , \
          <http://www.w3.org/ns/auth/acl#Write> ."
     );
-    let put_acl = f.owner_request("PUT", "/.aux/inbox/.acl")
+    let put_acl = f
+        .owner_request("PUT", "/.aux/inbox/.acl")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(acl_body)).unwrap();
-    assert_eq!(f.app.clone().oneshot(put_acl).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(acl_body))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put_acl).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     let bob_app = f.app_also_trusting(bob);
-    let post = f.sign(Request::builder().method("POST").uri("/inbox/"), bob, "POST", "/inbox/")
+    let post = f
+        .sign(
+            Request::builder().method("POST").uri("/inbox/"),
+            bob,
+            "POST",
+            "/inbox/",
+        )
         .header(header::CONTENT_TYPE, "text/turtle")
         .header("slug", "note")
-        .body(Body::from("<#it> <http://schema.org/name> \"x\" .")).unwrap();
-    assert_eq!(bob_app.oneshot(post).await.unwrap().status(), StatusCode::FORBIDDEN);
+        .body(Body::from("<#it> <http://schema.org/name> \"x\" ."))
+        .unwrap();
+    assert_eq!(
+        bob_app.oneshot(post).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
 }
 
 // A narrowing ACL is WAC's ONLY mechanism for revoking rights that an
@@ -648,10 +1019,15 @@ async fn post_is_refused_when_append_is_granted_only_to_the_children() {
 async fn deleting_a_resource_needs_control_over_the_acl_it_would_cascade_into() {
     let f = fixture().await;
     let bob = "https://bob.example/card#me";
-    let put = f.owner_request("PUT", "/projects/audit-log")
+    let put = f
+        .owner_request("PUT", "/projects/audit-log")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"log\" .")).unwrap();
-    assert_eq!(f.app.clone().oneshot(put).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from("<#it> <http://schema.org/name> \"log\" ."))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     // /projects/ hands Bob Read+Write+CONTROL down to its children, and
     // Read+Write on the container itself (so the parent-Write check on a
@@ -671,10 +1047,20 @@ async fn deleting_a_resource_needs_control_over_the_acl_it_would_cascade_into() 
          <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Read>, \
            <http://www.w3.org/ns/auth/acl#Write>, <http://www.w3.org/ns/auth/acl#Control> ."
     );
-    let put_projects_acl = f.owner_request("PUT", "/.aux/projects/.acl")
+    let put_projects_acl = f
+        .owner_request("PUT", "/.aux/projects/.acl")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(projects_acl)).unwrap();
-    assert_eq!(f.app.clone().oneshot(put_projects_acl).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(projects_acl))
+        .unwrap();
+    assert_eq!(
+        f.app
+            .clone()
+            .oneshot(put_projects_acl)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CREATED
+    );
 
     // The narrowing ACL: on the log itself Bob may read and write, but
     // NOT control. The nearest ACL wins completely, so this replaces the
@@ -689,34 +1075,79 @@ async fn deleting_a_resource_needs_control_over_the_acl_it_would_cascade_into() 
          <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Read>, \
            <http://www.w3.org/ns/auth/acl#Write> ."
     );
-    let put_log_acl = f.owner_request("PUT", "/.aux/projects/audit-log.acl")
+    let put_log_acl = f
+        .owner_request("PUT", "/.aux/projects/audit-log.acl")
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from(log_acl)).unwrap();
-    assert_eq!(f.app.clone().oneshot(put_log_acl).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from(log_acl))
+        .unwrap();
+    assert_eq!(
+        f.app.clone().oneshot(put_log_acl).await.unwrap().status(),
+        StatusCode::CREATED
+    );
 
     let bob_app = f.app_also_trusting(bob);
 
     // Sanity: Bob holds Write on the log, he may edit it. A
     // FORBIDDEN below would otherwise prove nothing.
-    let edit = f.sign(Request::builder().method("PUT").uri("/projects/audit-log"), bob, "PUT", "/projects/audit-log")
+    let edit = f
+        .sign(
+            Request::builder().method("PUT").uri("/projects/audit-log"),
+            bob,
+            "PUT",
+            "/projects/audit-log",
+        )
         .header(header::CONTENT_TYPE, "text/turtle")
-        .body(Body::from("<#it> <http://schema.org/name> \"edited\" .")).unwrap();
-    assert_eq!(bob_app.clone().oneshot(edit).await.unwrap().status(), StatusCode::CREATED);
+        .body(Body::from("<#it> <http://schema.org/name> \"edited\" ."))
+        .unwrap();
+    assert_eq!(
+        bob_app.clone().oneshot(edit).await.unwrap().status(),
+        StatusCode::CREATED
+    );
     // ...and that he cannot reach the narrowing ACL directly.
-    let touch_acl = f.sign(Request::builder().method("DELETE").uri("/.aux/projects/audit-log.acl"), bob, "DELETE", "/.aux/projects/audit-log.acl")
-        .body(Body::empty()).unwrap();
-    assert_eq!(bob_app.clone().oneshot(touch_acl).await.unwrap().status(), StatusCode::FORBIDDEN);
+    let touch_acl = f
+        .sign(
+            Request::builder()
+                .method("DELETE")
+                .uri("/.aux/projects/audit-log.acl"),
+            bob,
+            "DELETE",
+            "/.aux/projects/audit-log.acl",
+        )
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        bob_app.clone().oneshot(touch_acl).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
 
     // The attack: delete the resource so the cascade takes the ACL with it.
-    let del = f.sign(Request::builder().method("DELETE").uri("/projects/audit-log"), bob, "DELETE", "/projects/audit-log")
-        .body(Body::empty()).unwrap();
-    assert_eq!(bob_app.oneshot(del).await.unwrap().status(), StatusCode::FORBIDDEN);
+    let del = f
+        .sign(
+            Request::builder()
+                .method("DELETE")
+                .uri("/projects/audit-log"),
+            bob,
+            "DELETE",
+            "/projects/audit-log",
+        )
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        bob_app.oneshot(del).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
     assert!(
         f.stored("/.aux/projects/audit-log.acl").await.is_some(),
         "the narrowing ACL must survive a refused delete"
     );
 
     // The owner, who does hold Control there, is unaffected.
-    let owner_del = f.owner_request("DELETE", "/projects/audit-log").body(Body::empty()).unwrap();
-    assert_eq!(f.app.oneshot(owner_del).await.unwrap().status(), StatusCode::NO_CONTENT);
+    let owner_del = f
+        .owner_request("DELETE", "/projects/audit-log")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        f.app.oneshot(owner_del).await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
 }

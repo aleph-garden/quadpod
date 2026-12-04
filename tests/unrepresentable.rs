@@ -96,7 +96,10 @@ async fn a_slug_cannot_reach_the_auxiliary_space() {
     // At the root a slug is the whole first segment, which is the only place
     // it could name the reserved one, and even there it names no auxiliary,
     // because nothing follows it to be a subject.
-    assert!(space.resolve("/.aux").is_err(), "a root slug cannot reach the reserved segment");
+    assert!(
+        space.resolve("/.aux").is_err(),
+        "a root slug cannot reach the reserved segment"
+    );
     assert!(
         matches!(space.resolve("/.acl").unwrap(), Target::Resource(_)),
         "the kind's suffix alone is an ordinary name outside /.aux"
@@ -110,24 +113,34 @@ async fn an_auxiliary_never_outlives_its_subject() {
     let store = OxigraphStore::in_memory().unwrap();
     let blobs = quadpod::blob::ObjectStoreBlobs::in_memory();
     let space = StorageSpace::new("https://pod.toph.so/").unwrap();
-    let Target::Resource(doc) = space.resolve("/doc").unwrap() else { panic!() };
+    let Target::Resource(doc) = space.resolve("/doc").unwrap() else {
+        panic!()
+    };
 
     resource::put_rdf(&store, &doc, &[]).await.unwrap();
     aux::put(&store, &doc.aux(AuxKind::Acl), &[]).await.unwrap();
-    assert!(resource::exists(&store, &doc.aux(AuxKind::Acl)).await.unwrap());
+    assert!(resource::exists(&store, &doc.aux(AuxKind::Acl))
+        .await
+        .unwrap());
 
     assert!(aux::delete_subject(&store, &blobs, &doc).await.unwrap());
-    assert!(!resource::exists(&store, &doc.aux(AuxKind::Acl)).await.unwrap());
+    assert!(!resource::exists(&store, &doc.aux(AuxKind::Acl))
+        .await
+        .unwrap());
 
     // recreate the same path: it inherits, it does not resurrect
     resource::put_rdf(&store, &doc, &[]).await.unwrap();
     assert!(
-        !resource::exists(&store, &doc.aux(AuxKind::Acl)).await.unwrap(),
+        !resource::exists(&store, &doc.aux(AuxKind::Acl))
+            .await
+            .unwrap(),
         "the recreated resource must not pick up the deleted one's ACL"
     );
     for ancestor in doc.ancestors() {
         assert!(
-            !resource::exists(&store, &ancestor.as_resource().aux(AuxKind::Acl)).await.unwrap(),
+            !resource::exists(&store, &ancestor.as_resource().aux(AuxKind::Acl))
+                .await
+                .unwrap(),
             "nor may an ancestor's ACL have been left governing it"
         );
     }

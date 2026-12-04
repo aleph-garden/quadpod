@@ -46,7 +46,11 @@ static REGISTERING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// checked, at `now`. Returns the new client ID. When the pod already holds
 /// [`MAX_UNAPPROVED`] unapproved registrations, the oldest ones go in the
 /// same update, so the count stays at the bound.
-pub async fn register(store: &dyn SparqlStore, metadata: &serde_json::Value, now: SystemTime) -> Result<String, AccountError> {
+pub async fn register(
+    store: &dyn SparqlStore,
+    metadata: &serde_json::Value,
+    now: SystemTime,
+) -> Result<String, AccountError> {
     let _registering = REGISTERING.lock().await;
     sweep_registrations(store, now).await?;
     let unapproved = unapproved(store).await?;
@@ -75,7 +79,11 @@ pub async fn register(store: &dyn SparqlStore, metadata: &serde_json::Value, now
 /// The metadata `client_id` registered with, while its registration exists
 /// and, if unapproved, has not expired at `now`. `None` for every other
 /// client ID, including one that is no registered client ID at all.
-pub async fn registration(store: &dyn SparqlStore, client_id: &str, now: SystemTime) -> Result<Option<serde_json::Value>, AccountError> {
+pub async fn registration(
+    store: &dyn SparqlStore,
+    client_id: &str,
+    now: SystemTime,
+) -> Result<Option<serde_json::Value>, AccountError> {
     let Some(subject) = subject(client_id) else {
         return Ok(None);
     };
@@ -95,7 +103,9 @@ pub async fn registration(store: &dyn SparqlStore, client_id: &str, now: SystemT
     };
     let literal = |var: &str| match s.get(var) {
         Some(Term::Literal(l)) => Ok(l.value().to_owned()),
-        other => Err(AccountError::Malformed(format!("registration {var} is not a literal: {other:?}"))),
+        other => Err(AccountError::Malformed(format!(
+            "registration {var} is not a literal: {other:?}"
+        ))),
     };
     let approved = literal("approved")? == "true";
     let since = parse_date_time(&literal("since")?)
@@ -109,7 +119,10 @@ pub async fn registration(store: &dyn SparqlStore, client_id: &str, now: SystemT
 }
 
 /// Delete every unapproved registration that has expired at `now`.
-pub async fn sweep_registrations(store: &dyn SparqlStore, now: SystemTime) -> Result<(), AccountError> {
+pub async fn sweep_registrations(
+    store: &dyn SparqlStore,
+    now: SystemTime,
+) -> Result<(), AccountError> {
     let cutoff = date_time_literal(now - UNAPPROVED_LIFETIME);
     store
         .update(&format!(
@@ -161,7 +174,9 @@ async fn unapproved(store: &dyn SparqlStore) -> Result<Vec<String>, AccountError
         .iter()
         .map(|s| match s.get("s") {
             Some(Term::NamedNode(n)) => Ok(n.as_str().to_owned()),
-            other => Err(AccountError::Malformed(format!("registration subject: {other:?}"))),
+            other => Err(AccountError::Malformed(format!(
+                "registration subject: {other:?}"
+            ))),
         })
         .collect()
 }
@@ -192,10 +207,22 @@ mod tests {
         let store = OxigraphStore::in_memory().unwrap();
         let id = register(&store, &metadata(), t0()).await.unwrap();
         assert!(id.starts_with("urn:uuid:"), "{id}");
-        assert_eq!(registration(&store, &id, t0()).await.unwrap(), Some(metadata()));
+        assert_eq!(
+            registration(&store, &id, t0()).await.unwrap(),
+            Some(metadata())
+        );
         let other = format!("urn:uuid:{}", uuid::Uuid::new_v4());
-        for unknown in [other.as_str(), "urn:uuid:not-a-uuid", "my-app", "https://app.example/id"] {
-            assert_eq!(registration(&store, unknown, t0()).await.unwrap(), None, "{unknown}");
+        for unknown in [
+            other.as_str(),
+            "urn:uuid:not-a-uuid",
+            "my-app",
+            "https://app.example/id",
+        ] {
+            assert_eq!(
+                registration(&store, unknown, t0()).await.unwrap(),
+                None,
+                "{unknown}"
+            );
         }
     }
 
@@ -208,7 +235,10 @@ mod tests {
         let later = t0() + Duration::from_secs(25 * 60 * 60);
         assert_eq!(registration(&store, &id, later).await.unwrap(), None);
         sweep_registrations(&store, later).await.unwrap();
-        assert!(!store.ask(&format!("ASK {{ GRAPH <{GRAPH}> {{ ?s ?p ?o }} }}")).await.unwrap());
+        assert!(!store
+            .ask(&format!("ASK {{ GRAPH <{GRAPH}> {{ ?s ?p ?o }} }}"))
+            .await
+            .unwrap());
     }
 
     #[tokio::test]
@@ -221,8 +251,16 @@ mod tests {
         assert!(registration(&store, &id, month).await.unwrap().is_some());
 
         revoke(&store, &id, month).await.unwrap();
-        assert!(registration(&store, &id, month + Duration::from_secs(60)).await.unwrap().is_some());
-        assert_eq!(registration(&store, &id, month + UNAPPROVED_LIFETIME).await.unwrap(), None);
+        assert!(registration(&store, &id, month + Duration::from_secs(60))
+            .await
+            .unwrap()
+            .is_some());
+        assert_eq!(
+            registration(&store, &id, month + UNAPPROVED_LIFETIME)
+                .await
+                .unwrap(),
+            None
+        );
     }
 
     #[tokio::test]
@@ -232,14 +270,25 @@ mod tests {
         approve(&store, &approved, t0()).await.unwrap();
         let mut ids = Vec::new();
         for i in 0..MAX_UNAPPROVED as u64 {
-            ids.push(register(&store, &metadata(), t0() + Duration::from_secs(i)).await.unwrap());
+            ids.push(
+                register(&store, &metadata(), t0() + Duration::from_secs(i))
+                    .await
+                    .unwrap(),
+            );
         }
         let at = t0() + Duration::from_secs(200);
         let newest = register(&store, &metadata(), at).await.unwrap();
-        assert_eq!(registration(&store, &ids[0], at).await.unwrap(), None, "the oldest went");
+        assert_eq!(
+            registration(&store, &ids[0], at).await.unwrap(),
+            None,
+            "the oldest went"
+        );
         assert!(registration(&store, &ids[1], at).await.unwrap().is_some());
         assert!(registration(&store, &newest, at).await.unwrap().is_some());
-        assert!(registration(&store, &approved, at).await.unwrap().is_some(), "an approved one never counts");
+        assert!(
+            registration(&store, &approved, at).await.unwrap().is_some(),
+            "an approved one never counts"
+        );
         assert_eq!(unapproved(&store).await.unwrap().len(), MAX_UNAPPROVED);
     }
 }

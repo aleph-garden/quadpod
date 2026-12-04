@@ -9,7 +9,7 @@
 pub mod access_token;
 pub mod agent;
 pub mod authenticate;
-mod cache;
+pub(crate) mod cache;
 pub mod config;
 pub mod dpop;
 pub mod http_jwks;
@@ -25,7 +25,7 @@ pub use access_token::{peek_untrusted_issuer, verify_access_token, AccessClaims}
 pub use agent::Agent;
 pub use authenticate::{authenticate, AuthDeps};
 pub use config::AuthConfig;
-pub use dpop::{verify_dpop, InMemoryJtiReplayStore, JtiReplayStore};
+pub use dpop::{verify_dpop, verify_dpop_proof, InMemoryJtiReplayStore, JtiReplayStore};
 pub use http_jwks::HttpJwksResolver;
 pub use jwks::{Jwks, JwksResolver, StaticJwksResolver};
 pub use middleware::auth_layer;

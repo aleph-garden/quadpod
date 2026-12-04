@@ -581,6 +581,47 @@ pub async fn verify_dpop(
     now_unix: i64,
     replay: &dyn JtiReplayStore,
 ) -> Result<(), AuthError> {
+    let verified = checked_proof(proof, htu, htm, now_unix).await?;
+
+    // THE critical proof-of-possession check: dpop-verifier verified the
+    // proof's signature against ITS OWN embedded key, but never compared
+    // that key to the access token's cnf.jkt. Do that here.
+    if verified.jkt != expected_jkt {
+        return Err(AuthError::Binding);
+    }
+
+    // Every check above has passed: only now do we consume the jti, so a
+    // proof rejected by any earlier check leaves its jti reusable (see
+    // `NoopReplayStore` and `JtiReplayStore`).
+    replay.record_or_reject(&verified.jti, now_unix).await?;
+
+    Ok(())
+}
+
+/// Verify a DPoP proof that no token binds yet, as the token endpoint
+/// receives it: every check [`verify_dpop`] makes except the thumbprint
+/// comparison, then the `jti` replay check. Returns the RFC 7638 thumbprint
+/// of the proof's key, which the tokens issued in answer get bound to.
+pub async fn verify_dpop_proof(
+    proof: &str,
+    htu: &str,
+    htm: &str,
+    now_unix: i64,
+    replay: &dyn JtiReplayStore,
+) -> Result<String, AuthError> {
+    let verified = checked_proof(proof, htu, htm, now_unix).await?;
+    replay.record_or_reject(&verified.jti, now_unix).await?;
+    Ok(verified.jkt)
+}
+
+/// The checks every DPoP proof passes, whoever holds its key: signature,
+/// exact `htu`, `htm` and `iat` freshness. Consumes no `jti`.
+async fn checked_proof(
+    proof: &str,
+    htu: &str,
+    htm: &str,
+    now_unix: i64,
+) -> Result<VerifiedDpop, AuthError> {
     // Only RS256, the one algorithm `dpop-verifier` cannot reach, is
     // verified here; everything else, `none` and `HS*` included, still goes
     // to the crate exactly as before. See `proof_alg_is_rs256` for why
@@ -630,25 +671,40 @@ pub async fn verify_dpop(
         ));
     }
 
-    // THE critical proof-of-possession check: dpop-verifier verified the
-    // proof's signature against ITS OWN embedded key, but never compared
-    // that key to the access token's cnf.jkt. Do that here.
-    if verified.jkt != expected_jkt {
-        return Err(AuthError::Binding);
-    }
-
-    // Every check above has passed: only now do we consume the jti, so a
-    // proof rejected by any earlier check leaves its jti reusable (see
-    // `NoopReplayStore` and `JtiReplayStore`).
-    replay.record_or_reject(&verified.jti, now_unix).await?;
-
-    Ok(())
+    Ok(verified)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::auth::testsupport::TestClient;
+
+    #[tokio::test]
+    async fn an_unbound_proof_yields_its_keys_thumbprint_once() {
+        let replay = InMemoryJtiReplayStore::new();
+        let client = TestClient::new();
+        let proof = client.mint_dpop("https://pod.toph.so/.account/token", "POST", 1_000, "jti-u");
+        let jkt = verify_dpop_proof(&proof, "https://pod.toph.so/.account/token", "POST", 1_010, &replay)
+            .await
+            .expect("a valid proof verifies");
+        assert_eq!(jkt, client.jkt());
+        assert!(
+            verify_dpop_proof(&proof, "https://pod.toph.so/.account/token", "POST", 1_011, &replay)
+                .await
+                .is_err(),
+            "a second sighting of the jti is a replay"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unbound_proof_for_another_url_is_refused() {
+        let replay = InMemoryJtiReplayStore::new();
+        let client = TestClient::new();
+        let proof = client.mint_dpop("https://pod.toph.so/other", "POST", 1_000, "jti-v");
+        assert!(verify_dpop_proof(&proof, "https://pod.toph.so/.account/token", "POST", 1_010, &replay)
+            .await
+            .is_err());
+    }
 
     #[tokio::test]
     async fn valid_proof_matching_jkt_passes() {

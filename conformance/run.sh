@@ -4,7 +4,7 @@
 #
 # What it does, in order:
 #   1. tears down anything a previous run left behind (containers, pod process)
-#   2. starts a Community Solid Server in Docker — as an *identity provider only*
+#   2. starts a Community Solid Server in Docker, as an *identity provider only*
 #   3. registers alice and bob there and mints client credentials for them
 #   4. writes the harness environment file from those credentials
 #   5. builds and starts this pod, pointed at that CSS as its trusted issuer
@@ -16,7 +16,7 @@
 # it: the pod is verify-only and never issues a token. See ./README.md.
 #
 # Exit code is the harness's own: non-zero while any scenario fails. A report
-# is written either way — that is the deliverable, not a green run.
+# is written either way. The report is the deliverable; a green run is not required.
 
 set -euo pipefail
 
@@ -83,11 +83,12 @@ stop_containers() {
     done
 }
 
+# shellcheck disable=SC2329 # called by name through `trap teardown` below
 teardown() {
     local code=$?
     trap - EXIT INT TERM
     if [[ "$KEEP_RUNNING" == "1" ]]; then
-        log "KEEP_RUNNING=1 — leaving CSS on :$CSS_PORT and the pod on :$POD_PORT up"
+        log "KEEP_RUNNING=1: leaving CSS on :$CSS_PORT and the pod on :$POD_PORT up"
         note "the next run of this script will stop them for you"
         exit "$code"
     fi
@@ -107,7 +108,7 @@ require_cmd() {
 }
 
 port_is_free() {
-    # Bash's own TCP client — no ss/lsof/netstat dependency.
+    # Bash's own TCP client, so no ss/lsof/netstat dependency.
     ! (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
 }
 
@@ -203,7 +204,7 @@ write_harness_config() {
         # TEST_CONTAINER must be an *absolute* URL: an absolute value makes
         # the harness skip findStorage(), which would otherwise demand
         # pim:storage in the WebID document and a rel="type" pim:Storage link
-        # on the pod root — neither of which exists here.
+        # on the pod root. Neither exists here.
         echo "TEST_CONTAINER=$POD_BASE"
         grep -E '^USERS_(ALICE|BOB)_CLIENT(ID|SECRET)=' "$RUN_DIR/credentials.env"
     } >"$RUN_DIR/harness.env"
@@ -263,14 +264,14 @@ run_harness() {
     # under --user the writes fail and the harness dies in Results.of()
     # before it ever renders report.html. Giving it a writable /app/target is
     # the whole fix. The cwd itself cannot move: the harness reads
-    # `config/application.yaml` — which names the subjects file, the
-    # manifests and the /data mapping — relative to the cwd too, so a `-w`
+    # `config/application.yaml` (which names the subjects file, the
+    # manifests and the /data mapping) relative to the cwd too, so a `-w`
     # elsewhere trades this failure for "Missing mandatory option: subjects".
     # The intermediates are scratch, so they go to .run/, not to reports/.
     # --network=host: the harness must reach both localhost:3000 (pod) and
     # localhost:3001 (token endpoint, JWKS, WebID documents).
     # The bundled /data/test-subjects.ttl is replaced with ours; everything
-    # else in /data — the manifests and the .feature files — is the image's.
+    # else in /data, the manifests and the .feature files, is the image's.
     set +e
     docker run -i --rm --name "$HARNESS_CONTAINER" \
         --network=host \
@@ -284,7 +285,7 @@ run_harness() {
         --target="$TARGET_IRI" \
         2>&1 | tee "$RUN_DIR/harness.log"
     # `tee` is last in the pipeline and always succeeds, so read the harness's
-    # own status out of PIPESTATUS — and read it *here*, before any other
+    # own status out of PIPESTATUS, and read it *here*, before any other
     # command runs, because the next command overwrites it.
     local rc=${PIPESTATUS[0]}
     set -e
@@ -325,11 +326,11 @@ if [[ -f "$REPORT_DIR/report.html" ]]; then
     log "Report: $REPORT_DIR/report.html"
     note "machine-readable EARL: $REPORT_DIR/report.ttl"
     if ((HARNESS_RC != 0)); then
-        note "The harness exited $HARNESS_RC — scenarios failed. That is expected"
+        note "The harness exited $HARNESS_RC: scenarios failed. That is expected"
         note "until the gaps are closed; the report is the deliverable."
     fi
 else
-    log "No report was written — the harness aborted before running any test"
+    log "No report was written: the harness aborted before running any test"
     note "This is not a scenario failure. The harness gave up during its own"
     note "setup (REGISTER CLIENTS / PREPARE SERVER), so nothing was measured."
     note "Read $RUN_DIR/harness.log from the bottom for the cause."

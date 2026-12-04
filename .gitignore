@@ -1,6 +1,8 @@
 /target
 **/*.rs.bk
 .direnv/
+# nix build's output link
+/result
 /conformance/.run/
 /conformance/reports/
 .claude/

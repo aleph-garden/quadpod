@@ -16,18 +16,18 @@ There is no released binary and no container image. You build it from the reposi
 
 ## Build
 
-<Status label="Buildable" checked="2026-09-22">`nix develop -c cargo build --release` from a fresh clone produces the binary.</Status>
+<Status label="Buildable" checked="2026-12-04">`nix build` from a fresh clone produces the binary, and `nix flake check` passes.</Status>
 
-The build needs the Nix dev shell. Oxigraph needs bindgen and libclang at build time, and
-only the flake provides them, so a bare `cargo build` fails.
+The build needs Nix. Oxigraph needs bindgen and libclang at build time, and the flake
+provides them, so a bare `cargo build` outside the dev shell fails.
 
 ```sh
 git clone https://github.com/aleph-garden/quadpod
 cd quadpod
-nix develop -c cargo build --release
+nix build
 ```
 
-The binary lands at `target/release/quadpod`. `quadpod --version` prints the version from the
+The binary lands at `result/bin/quadpod`. `quadpod --version` prints the version from the
 crate manifest, which is what to quote in a bug report.
 
 ## The identity provider
@@ -195,11 +195,20 @@ quadpod owner reset --rdf-store rocksdb:/var/lib/quadpod/store
 systemctl start quadpod
 ```
 
-`quadpod owner reset` deletes every credential and every session of the account, prints how
-many of each it deleted, and exits. App approvals stay. It finds the store the way the pod
+`quadpod owner reset` deletes every credential, session, refresh token and app approval of
+the account, prints how many credentials and sessions it deleted, and exits. It finds the store the way the pod
 does: from `--rdf-store`, from `POD_RDF_STORE`, or from the `rdf_store` key of the file
 `--config` names, so `quadpod owner reset --config /etc/quadpod.toml` works with the file the
 pod starts from.
+
+With the NixOS module, `quadpod-owner-reset` runs the same command as the service's user
+against the service's configuration:
+
+```sh
+systemctl stop quadpod
+quadpod-owner-reset
+systemctl start quadpod
+```
 
 The next start finds no credential and logs a setup URL, the same as a first start. Open it
 to set a new password or register a new passkey.
@@ -211,6 +220,34 @@ The reset refuses with exit code 1 and changes nothing in two cases:
   again.
 - The store is `memory`. A new process opens an empty memory store, so there is nothing to
   reset; restarting the pod already starts with setup.
+
+## Run it on NixOS
+
+<Status label="Prototype" checked="2026-12-04">A NixOS VM test runs the module: setup, a restart, the confinement and the reset. No host runs it yet.</Status>
+
+The flake exports a NixOS module. Add the repository as a flake input and enable it:
+
+```nix
+{
+  imports = [inputs.quadpod.nixosModules.default];
+  services.quadpod = {
+    enable = true;
+    op.enable = true;  # the pod's own identity provider; optional
+    settings = {
+      base_uri = "https://pod.example/";
+      owner_webid = "https://pod.example/profile/card#me";
+    };
+  };
+}
+```
+
+`settings` is the [config file](#the-config-file), key for key; the pod refuses to start on a
+key it does not know. Without `base_uri` or `owner_webid`, the host does not evaluate. The
+module stores the RDF in RocksDB and the blobs in a local directory, both under
+`/var/lib/quadpod/`, and with `op.enable` the signing keys in `/var/lib/quadpod/op-keys.json`.
+The service runs as the system user `quadpod` and can write nothing outside its state
+directory. It listens on `127.0.0.1:3000` unless `settings.listen` says otherwise, so a
+reverse proxy on the same host fronts it.
 
 ## Behind a reverse proxy
 

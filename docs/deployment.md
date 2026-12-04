@@ -210,6 +210,11 @@ is 30s), or it will send `SIGKILL` mid-drain and you are back where you started.
 
 ## Where the data lives
 
+The NixOS module puts the store at `/var/lib/quadpod/rdf`, the blobs at
+`/var/lib/quadpod/blobs` and, with the OP on, the signing keys at
+`/var/lib/quadpod/op-keys.json`. Backing up `/var/lib/quadpod/` with the service stopped
+covers all three.
+
     --rdf-store memory            (default) triples in this process, gone on restart
     --rdf-store rocksdb:<dir>     triples in <dir>
     --blob-store memory           (default) non-RDF bytes in this process

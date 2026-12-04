@@ -27,14 +27,19 @@ server owns.
 
 ## Try it
 
-Build needs the Nix dev shell. A bare `cargo build` fails: Oxigraph needs bindgen and
-libclang, which only the flake provides.
+Build with Nix. A bare `cargo build` outside the dev shell fails: Oxigraph needs bindgen and
+libclang, which the flake provides.
 
 ```sh
-nix develop -c cargo build --release
+nix build            # the binary lands at result/bin/quadpod
+nix flake check      # everything CI checks
 ```
 
-**This pod verifies credentials and issues none.** To write anything you need a Solid-OIDC
+Inside the dev shell (`nix develop`, or direnv with the repository's `.envrc`), `cargo`
+works as usual and `just` lists the project's recipes. On NixOS, the flake's
+`nixosModules.default` runs the pod as a service; [Run a pod](docs/run.mdx) describes it.
+
+**Without `--op-signing-keys`, this pod verifies credentials and issues none.** To write anything you need a Solid-OIDC
 identity provider, and you have to point the pod at it with `--trusted-issuer`. Without that
 flag the pod trusts every issuer, which is unsafe. `conformance/run.sh` stands up a Community
 Solid Server for exactly this purpose and is the shortest path to a working setup.

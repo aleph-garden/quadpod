@@ -24,9 +24,9 @@ The module SHALL render `services.quadpod.settings` into a TOML file and start t
 refuses unknown keys.
 
 #### Scenario: A setting reaches the pod
-- **GIVEN** `settings.max_body_bytes = 1048576`
+- **GIVEN** `settings.listen = "127.0.0.1:3080"`
 - **WHEN** the service starts
-- **THEN** the pod answers a 2 MiB `PUT` with `413`
+- **THEN** the pod accepts connections on port 3080
 
 ### Requirement: Persistent state by default
 Unless the operator overrides them, the module SHALL set `rdf_store` to RocksDB and
@@ -34,9 +34,9 @@ Unless the operator overrides them, the module SHALL set `rdf_store` to RocksDB 
 `/var/lib/quadpod/`, and SHALL create both directories before the first start.
 
 #### Scenario: Restart keeps the data
-- **GIVEN** a resource written through the running service
+- **GIVEN** the owner created the account through the setup page of the running service
 - **WHEN** the service restarts
-- **THEN** the resource is still there
+- **THEN** the pod logs no new setup URL, since the account is still in the store
 
 ### Requirement: The OP is opt-in
 The module SHALL leave the OP off unless `settings.op_signing_keys` is set. When the

@@ -20,7 +20,7 @@ Almost every path this pod serves is yours. Exactly three first-level segments a
 |---|---|
 | `/.aux/…` | auxiliary resources: your data, with a meaning the server has to understand |
 | `/.well-known/…` | origin infrastructure (RFC 8615): the server's, and never writable |
-| `/.account/…` | the pod's own pages: setup, sign-in, consent and your account; the server's, and never writable |
+| `/.account/…` | the pod's own pages (setup, sign-in, consent, your account) and its OpenID endpoints (authorization, token, client registration, logout); the server's, and never writable |
 | everything else | ordinary resources and containers |
 
 That is the whole reservation. `/.hidden`, `/.config`, `/notes/.env` and any other
@@ -34,7 +34,11 @@ you the three names `.aux`, `.well-known` and `.account` at the root, and nothin
 A segment takes a name away from every pod, so the pod reserves one only for a class of URLs
 that no existing segment can hold. Pages a person signs in on are such a class: they belong to
 no resource, so no auxiliary can carry them, and they are neither metadata nor registered
-names, which is what `/.well-known/` holds. That is why `/.account/` exists.
+names, which is what `/.well-known/` holds. That is why `/.account/` exists. The OpenID
+endpoints an app calls during a login share the segment with those pages: the authorization
+endpoint shows the sign-in and consent pages, and the token, registration and logout
+endpoints complete the login it starts. The discovery document at
+`/.well-known/openid-configuration` names each of them, so no app guesses their paths.
 
 ## `/box` and `/box/` are two names, and only one of them may exist
 

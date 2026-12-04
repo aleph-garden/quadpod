@@ -97,15 +97,15 @@ pod refuses every `Bearer` credential.
 
 ## The owner's sign-in
 
-<Status label="Prototype" checked="2026-12-03">Setup, password sign-in and sign-out work, and no endpoint turns a signed-in session into a token for a client yet.</Status>
+<Status label="Prototype" checked="2026-12-04">Setup, sign-in, consent and the OpenID login flow work. No real Solid client has logged in against a running pod yet.</Status>
 
-The pod serves its own pages under `/.account/`: setup, sign-in and the account page. They
-authenticate by cookie, and the DPoP checks above do not apply to them. A signed-in session
-grants no access to any resource: reading and writing data still takes an access token and
-a DPoP proof, which the authorization endpoint ([issue #58](https://github.com/aleph-garden/quadpod/issues/58))
-will issue to apps the owner signed in to.
+The pod serves its own pages under `/.account/`: setup, sign-in, consent and the account
+page. They authenticate by cookie, and the DPoP checks above do not apply to them. A
+signed-in session grants no access to any resource: reading and writing data takes an access
+token and a DPoP proof, which the pod issues to the apps the owner approved, as [How an app
+logs in](#how-an-app-logs-in) describes.
 
-The account belongs to `--owner-webid` and nobody else; the pod offers no registration. The
+The account belongs to `--owner-webid` and nobody else; the pod registers no other person. The
 first start without an account logs a one-time setup URL, which [Run a
 pod](/quadpod/docs/run/) describes along with recovery from the host.
 
@@ -116,8 +116,54 @@ pod](/quadpod/docs/run/) describes along with recovery from the host.
   each further failure doubles the wait up to 15 minutes. A successful sign-in resets it.
   The account never locks. Behind a reverse proxy every client arrives from loopback, so
   all of them share one wait.
-- No password hash, passkey or session record is reachable through any LDP request,
-  whatever the ACLs grant.
+- No password hash, passkey, session, client registration or refresh token is reachable
+  through any LDP request, whatever the ACLs grant.
+
+## How an app logs in
+
+<Status label="Prototype" checked="2026-12-04">The flow passes its tests in-process. No real Solid client has logged in against a running pod yet.</Status>
+
+With the OP on (`--op-signing-keys`, see [Run a pod](/quadpod/docs/run/)), the pod is the
+Solid-OIDC identity provider for its owner. An app finds the endpoints in the discovery
+document at `/.well-known/openid-configuration`.
+
+1. **The app identifies itself.** Its client ID is either an `https` URL that serves a Client
+   ID Document, or a client ID the pod issued when the app registered at
+   `/.account/register`. The pod fetches a Client ID Document with the same guard it uses
+   for token verification and keeps it for at most 10 minutes. Registration is open to any
+   app and grants nothing by itself.
+2. **The owner signs in and approves.** The app sends the browser to `/.account/authorize`
+   with PKCE (`S256`) and the scopes `openid` and `webid`, plus `offline_access` for a
+   refresh token. The pod asks for sign-in if needed, and shows the consent page the first
+   time an app asks. The page names the client ID and the origin the login returns to; a
+   name the app gives itself appears marked as the app's own claim.
+3. **The app collects its tokens.** It exchanges the code at `/.account/token` with a DPoP
+   proof. Every token is bound to the proof's key: an access token and an ID Token, each
+   valid for 600 seconds, and with `offline_access` a refresh token.
+
+For the pod to accept these tokens, and for any other Solid server to accept them, the
+owner's WebID profile must name the pod as its issuer:
+
+```turtle
+<#me> <http://www.w3.org/ns/solid/terms#oidcIssuer> <https://pod.example/> .
+```
+
+The pod does not write this triple. The profile is an ordinary resource, and the owner edits
+it like any other.
+
+**Refresh tokens** rotate on every use. Presenting one that was already rotated ends every
+refresh token descended from the same login, since the pod cannot tell the thief from the
+app. A chain ends 30 days after the login that started it.
+
+**What ends access:**
+
+- *Revoking an app* on the account page deletes its approval and its refresh tokens. Access
+  tokens it already holds expire within 600 seconds, and its next login asks for consent
+  again.
+- *Logging out from an app* (`/.account/end-session`) ends the owner's session on the pod
+  and deletes that app's refresh tokens. Other apps keep theirs. Without an ID Token from the
+  pod as `id_token_hint`, the pod asks the owner before it ends anything.
+- *`quadpod owner reset`* deletes every credential, session, refresh token and approval.
 
 ## The root ACL
 

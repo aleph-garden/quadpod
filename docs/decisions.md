@@ -574,3 +574,31 @@ environment variable, which are the changes an operator trips over.
 
 **What would reopen it.** The site build gaining a Rust toolchain for another reason, at
 which point it could render the page itself and the committed copy would be redundant.
+
+<a id="adr-17"></a>
+
+## ADR-17: Any app may register as a client, and only consent lets it log in
+
+The pod's registration endpoint (RFC 7591) accepts a registration from any caller without
+authentication and answers with a client ID the pod generates. ADR-9's "no registration for
+anyone but the owner" concerns accounts, the people who sign in. A client registration names
+an app, and the owner's approval on the consent page decides whether that app ever receives
+a token.
+
+Solid-OIDC §5.2 keeps registration for apps that publish no Client ID Document, and the
+apps that ship without one register at the moment they start a login, before anyone has
+signed in. Registration behind the owner's session would refuse exactly those apps.
+
+**The bound.** A registration whose client ID the owner has not approved is deleted 24
+hours after it was created or its approval was revoked, and the pod holds at most 100 such
+registrations. A new one beyond that deletes the oldest. Refusing at the bound would let one
+caller switch registration off for every app; eviction costs a waiting app one new
+registration.
+
+**What the consent page has to do because of this.** A registered app can name itself
+anything. The page shows the origin the login returns to as the fact the owner decides on,
+and shows the app's name only marked as the app's own claim.
+
+**What would reopen it.** Solid clients that stop depending on registration, which would
+let the pod accept Client ID Documents only, or abuse of the endpoint that the bound does
+not contain.

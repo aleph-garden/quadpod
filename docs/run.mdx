@@ -53,7 +53,7 @@ the details.
 
 ### The pod as its own issuer
 
-<Status label="Prototype" checked="2026-09-22">Turning it on publishes keys and a discovery document and offers no authorization or token endpoint, so no client can obtain a token from the pod yet.</Status>
+<Status label="Prototype" checked="2026-12-04">Turning it on serves the full login flow. No real Solid client has logged in against a running pod yet.</Status>
 
 `--op-signing-keys <file>` turns on the OP, the OpenID Provider part of the pod
 ([ADR-9](decisions.md#adr-9-the-pod-issues-the-credentials-it-verifies)). With it set, the
@@ -63,12 +63,13 @@ pod:
   never rewrites an existing file;
 - serves the public keys at `/.well-known/jwks.json`;
 - serves an OIDC discovery document at `/.well-known/openid-configuration` that names the pod
-  as `issuer`.
+  as `issuer`;
+- serves the authorization, token, client registration and logout endpoints under
+  `/.account/`, which [How an app logs in](/quadpod/docs/access/#how-an-app-logs-in)
+  describes.
 
-The code that signs access tokens exists and no HTTP route reaches it. The discovery document
-lists no `authorization_endpoint` and no `token_endpoint`, because nothing would answer them.
-Until those land ([issue #58](https://github.com/aleph-garden/quadpod/issues/58)), a pod with
-the OP on still needs an external identity provider for every client that logs in.
+With the OP off, those endpoints answer `404`, and every app logs in through an external
+identity provider.
 
 Two requirements apply when the OP is on. `--base-uri` has to be an origin root such as
 `https://pod.example/`, because the discovery document hangs off `/.well-known/`; a base URI

@@ -20,7 +20,7 @@ jobs:
       # provides. A bare `cargo build` fails.
       - uses: DeterminateSystems/nix-installer-action@main
 
-      # The cache key has to name the toolchain that actually compiled the
+      # The cache key has to name the toolchain that compiled the
       # artifacts. cargo and rustc come from the dev shell, so a key derived
       # from the runner image's own rustc restores objects the flake's compiler
       # then refuses with E0514.

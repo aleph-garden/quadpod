@@ -377,7 +377,7 @@ Precedence is clap's, never hand-written.
     and overwriting whatever came from a default, needs one arm per field,
     and a field whose arm is forgotten silently ignores the file. Nothing but
     a missing test would catch that, and that is why it is worth a rule.
-    Scoped to all of `src`, not just `config.rs`: `Config::load()`'s result is
+    Scoped to all of `src`, `config.rs` included: `Config::load()`'s result is
     consumed in `main.rs`, so a merge helper placed there instead
     would be the same hand-written precedence and a check confined to
     `config.rs` would not see it. Demonstrated red against a

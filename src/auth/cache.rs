@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 ///
 /// Sized for the deployment this pod is for rather than for a public
 /// federation hub: a pod serves one owner and the handful of issuers and
-/// WebIDs that owner's applications actually use, so a thousand live entries
+/// WebIDs that owner's applications use, so a thousand live entries
 /// is far past the working set and still small enough that a full sweep is
 /// nothing. Exceeding it is the signal that the keys are no longer a working
 /// set at all.

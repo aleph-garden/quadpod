@@ -2,7 +2,7 @@
 title: "Accepting bearer tokens alongside DPoP"
 ---
 
-Status: wanted, not designed. Recorded so the trade-off is not re-derived later.
+Status: wanted, with no design yet. Recorded so the trade-off is not re-derived later.
 
 ## What is being asked for
 

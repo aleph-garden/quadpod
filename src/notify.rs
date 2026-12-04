@@ -309,7 +309,7 @@ async fn publish_own(st: &AppState, target: &Target, activity: Activity) {
 async fn publish_containment(st: &AppState, target_iri: &str, materialized: &Materialized) {
     for created in &materialized.created {
         if created.graph_iri() == target_iri {
-            continue; // the request's own target — `publish_own` already did it
+            continue; // the request's own target: `publish_own` already did it
         }
         let Some(container) = created.as_container() else {
             // Unreachable rather than merely unexercised: everything

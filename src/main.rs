@@ -177,7 +177,7 @@ async fn owner(command: OwnerCommand) -> i32 {
     }
 }
 
-/// Resolves on `SIGTERM` or `SIGINT`, which is what lets `axum::serve` stop
+/// Resolves on `SIGTERM` or `SIGINT`, so `axum::serve` can stop
 /// accepting connections and then wait for the requests already in flight.
 ///
 /// It matters more here than it would elsewhere. ADR-7 gives a `rocksdb:`

@@ -946,8 +946,8 @@ mod tests {
         (addr, accepts)
     }
 
-    /// The point of [`GuardedClient`]: two fetches through one client open one
-    /// connection, not two. Before it, `guarded_get` built a throwaway client
+    /// The point of [`GuardedClient`]: two fetches through one client share one
+    /// connection. Before it, `guarded_get` built a throwaway client
     /// per request, every fetch paid a fresh TCP and TLS handshake, and no
     /// pool could ever be shared between the JWKS resolver and the WebID
     /// verifier.

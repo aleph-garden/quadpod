@@ -899,7 +899,7 @@ mod tests {
                 .unwrap()
                 .as_str(),
             "text/plain; charset=utf-8",
-            "a token parameter is kept verbatim — it is what the client declared"
+            "a token parameter is kept verbatim: it is what the client declared"
         );
         assert_eq!(
             MediaType::parse("  image/png  ").unwrap().as_str(),

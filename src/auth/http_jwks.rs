@@ -251,7 +251,7 @@ mod tests {
     }
 
     /// The bound, exercised through `resolve` rather than through the helper
-    /// alone: what an anonymous caller actually drives is this path, and it
+    /// alone: what an anonymous caller drives is this path, and it
     /// is the negative cache that fills, one entry per distinct `iss`.
     ///
     /// The production `FetchPolicy` is what makes this hermetic: an

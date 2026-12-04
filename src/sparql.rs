@@ -38,7 +38,7 @@ mod tests {
     use super::*;
     use oxigraph::model::Literal as OxLiteral;
 
-    // The escaping is oxrdf's, not ours. This pins that we render through it
+    // oxrdf does the escaping. This pins that we render through it
     // rather than beside it. A second escaper is how two write paths come to
     // disagree about one backslash.
     #[test]

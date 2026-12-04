@@ -432,21 +432,21 @@ under "No `PATCH` route" is named here:
 `30 + 33 + 1 + 1 + 1 = 66`.
 
 - **The 30 `read-access-*` rows** are the `Bob cannot PATCH …` / `Public cannot PATCH …`
-  outlines at `read-access-{agent,bob}` Examples rows `95`–`104` and `read-access-public`
-  `99`–`108`. Each sends `Content-Type: text/n3` with a `solid:InsertDeletePatch` body and
+  outlines at `read-access-{agent,bob}` Examples rows `95` to `104` and `read-access-public`
+  `99` to `108`. Each sends `Content-Type: text/n3` with a `solid:InsertDeletePatch` body and
   runs `retry until responseStatus == 403` (`401` for the Public subject). All 30 report
   `earl#passed` on that step, and all three features are `90/90` with no `ERROR` line.
   `authorize` runs before the body is parsed, which is all these rows ever needed.
 - **The 33 `write-access-*` rows** are the Examples rows at `write-access-{agent,bob}`
-  `109`–`120` and `write-access-public` `85`–`93`. They split three ways, and **all three
+  `109` to `120` and `write-access-public` `85` to `93`. They split three ways, and **all three
   parts are green, including the 18 that were a measurement rather than a prediction**:
   - **18 rows await `2xx`**: `… can PATCH to a rdf resource …` and `… can PATCH to a fictive
-    resource …`, 6 per feature (`109`–`114`, `109`–`114`, `85`–`90`), under `W` and `A` grants
+    resource …`, 6 per feature (`109` to `114`, `109` to `114`, `85` to `90`), under `W` and `A` grants
     both direct and inherited. These are the only rows in the suite that drive parse → mode
     check → apply → write end to end, and the `fictive` ones exercise creation through a patch
     against an absent target. The design (§14) declined to predict them; they pass.
-  - **9 rows await `403`**: the `Control`-only grants (`115`–`117`, `115`–`117`, `91`–`93`).
-  - **6 rows await `401`**: the Public subject against a non-public resource (`118`–`120`
+  - **9 rows await `403`**: the `Control`-only grants (`115` to `117`, `115` to `117`, `91` to `93`).
+  - **6 rows await `401`**: the Public subject against a non-public resource (`118` to `120`
     in `write-access-agent` and `write-access-bob`; `write-access-public` has no such row,
     which is why it contributes 9 and not 12).
 - **`authentication/header:40`**: `Unauthenticated user gets an appropriate response on
@@ -459,7 +459,7 @@ under "No `PATCH` route" is named here:
   the only row in the suite that sends `application/sparql-update`. Still red; see Bucket 1.
 
 **Neighbouring `PATCH` rows that were never part of the 66 did not regress.** Six rows per
-`read-access-*` feature (Examples `122`–`124` and `131`–`133`; `126`–`128` and `135`–`137` for
+`read-access-*` feature (Examples `122` to `124` and `131` to `133`; `126` to `128` and `135` to `137` for
 `read-access-public`) send `Content-Type: text/plain` and accept
 `[403, 405, 415]`, or `[401, 405, 415]` for the Public subject. They passed on `405` when there
 was no route; they pass now that there is one. That is 18 scenarios which could have gone red
@@ -992,7 +992,7 @@ against either the harness log's response line or the pod's source. As of the se
 609 remained, all attributed. As of the merged run, all 95 remaining failures were
 attributed, cross-checked against `conformance/.run/harness.log`'s response lines and the
 per-scenario detail in `conformance/.run/karate/karate-reports/*.html` for every one of
-the 14 features with a failure, not sampled. As of the fifth run, `9d47b1a` removed the
+the 14 features with a failure, without sampling. As of the fifth run, `9d47b1a` removed the
 `Vary` cause outright (10 scenarios) rather than folding it into another one, leaving 85,
 `66 + 6 + 6 + 4 + 2 + 1 = 85`, re-verified the same way against this run's own
 `harness.log` and `karate-summary-json.txt`, feature by feature, for all 12 features with

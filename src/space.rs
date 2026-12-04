@@ -436,7 +436,7 @@ impl StorageSpace {
         }
         let rest = &request_path[1..]; // strip the leading '/' callers guarantee
         if rest.is_empty() {
-            return true; // "/" itself — the root, nothing to check
+            return true; // "/" itself: the root, nothing to check
         }
         let segments: Vec<&str> = rest.split('/').collect();
         // Every segment but the last must be non-empty and not a dot-segment,
@@ -960,7 +960,7 @@ mod tests {
         let s = sp();
         for path in [
             "/a//b",   // empty segment in the middle
-            "/a/b//",  // doubled trailing slash — not the one legitimate slash
+            "/a/b//",  // doubled trailing slash, which is more than the one legitimate slash
             "//",      // an empty segment followed by the trailing slash
             "/a/./b",  // a `.` segment
             "/a/../b", // a `..` segment

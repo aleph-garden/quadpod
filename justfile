@@ -1,21 +1,23 @@
-# The flake defines no checks yet, so `check` runs the steps of the CI job
-# directly. Once the flake moves onto devkit, `check` becomes `nix flake check`.
-
+# list recipes
 default:
     @just --list
 
-# Run the pod; arguments go to the binary (`just dev --help`)
-dev *args:
-    nix develop -c cargo run -- {{ args }}
+# rerun the tests on every change
+dev:
+    watchexec -e rs,toml -- cargo test -q
 
-test:
-    nix develop -c cargo test
+# run the tests; arguments go to cargo test (`just test op::token`)
+test *args:
+    cargo test {{ args }}
 
+# run the pod; arguments go to the binary (`just run --help`)
+run *args:
+    cargo run -- {{ args }}
+
+# format all files
 fmt:
-    nix develop -c cargo fmt
+    treefmt
 
-# What CI's check job runs: clippy, the tests, the architecture constraints
+# everything CI checks
 check:
-    nix develop -c cargo clippy --all-targets -- -D warnings
-    nix develop -c cargo test
-    nix develop -c arch-check
+    nix flake check

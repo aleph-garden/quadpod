@@ -8,7 +8,16 @@ use std::sync::Arc;
 
 #[tokio::main]
 async fn main() {
-    tracing_subscriber::fmt::init();
+    // INFO unless `RUST_LOG` says otherwise. The setup URL and the listening
+    // address are logged at WARN and INFO, and a pod started without the
+    // variable must still show them.
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::builder()
+                .with_default_directive(tracing_subscriber::filter::LevelFilter::INFO.into())
+                .from_env_lossy(),
+        )
+        .init();
     // Both the base URI and the owner WebID are checked by the parser that
     // produced them, so there is nothing left to validate here, and an error
     // in either still names the config file when that is where it came from,

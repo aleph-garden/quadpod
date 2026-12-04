@@ -22,7 +22,7 @@
 
 ## 4. CI and docs
 
-- [ ] 4.1 Make CI's check job run `nix flake check` with the magic-nix-cache action, drop `rust-cache`, keep the audit job; verify the job passes on a pushed branch
+- [x] 4.1 Make CI's check job run `nix flake check` with the magic-nix-cache action, drop `rust-cache`, keep the audit job; verify the job passes on a pushed branch
 - [x] 4.2 Update `README.md` and `docs/run.mdx` (build with `nix build`, run with the NixOS module, the reset command) and `docs/deployment.md`; verify `prose-check` passes
 - [x] 4.3 Propose the devkit amendment to "Directory roles" (one product stays at the root; `packages/<name>/` from the second product on) as a change in the devkit repository; verify the change exists there
 

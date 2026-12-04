@@ -668,7 +668,7 @@ async fn revoke_app(
     if let Err(res) = owner(&st, &headers).await {
         return res;
     }
-    match account::revoke(st.store.as_ref(), &form.client_id).await {
+    match account::revoke(st.store.as_ref(), &form.client_id, st.account.now()).await {
         Ok(()) => see_other(&on_pod(&st, "/.account/")),
         Err(e) => super::internal_error(&e),
     }

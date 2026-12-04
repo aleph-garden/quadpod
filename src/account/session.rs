@@ -233,7 +233,7 @@ fn subject(session_id_hash: &str) -> String {
     format!("{SESSION_RECORD_PREFIX}{session_id_hash}")
 }
 
-fn string_literal(value: &str) -> sparql::Literal {
+pub(super) fn string_literal(value: &str) -> sparql::Literal {
     sparql::Literal::new(&oxigraph::model::Literal::new_simple_literal(value))
 }
 
@@ -252,7 +252,7 @@ fn date_time(t: SystemTime) -> String {
 }
 
 /// The inverse of [`date_time`]; `None` for any other form.
-fn parse_date_time(s: &str) -> Option<SystemTime> {
+pub(super) fn parse_date_time(s: &str) -> Option<SystemTime> {
     let b = s.as_bytes();
     let shape_ok = b.len() == 20
         && b[4] == b'-' && b[7] == b'-' && b[10] == b'T' && b[13] == b':' && b[16] == b':' && b[19] == b'Z';

@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 /// is far past the working set and still small enough that a full sweep is
 /// nothing. Exceeding it is the signal that the keys are no longer a working
 /// set at all.
-pub(super) const MAX_CACHE_ENTRIES: usize = 1024;
+pub(crate) const MAX_CACHE_ENTRIES: usize = 1024;
 
 /// Insert into a bounded cache, making room first if the map is at
 /// [`MAX_CACHE_ENTRIES`]: expired entries go first, and if that frees nothing
@@ -37,7 +37,7 @@ pub(super) const MAX_CACHE_ENTRIES: usize = 1024;
 /// is what lets one function serve a positive cache (a payload beside its
 /// timestamp) and a negative one (a bare timestamp) without either growing a
 /// wrapper type for the sake of this call.
-pub(super) fn insert_bounded<V>(
+pub(crate) fn insert_bounded<V>(
     map: &mut HashMap<String, V>,
     key: String,
     value: V,

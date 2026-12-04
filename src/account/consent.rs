@@ -24,8 +24,8 @@ use super::{AccountError, GRAPH, RDF_TYPE};
 
 /// The type every approval record carries. `reset` leaves records of this
 /// type in place.
-const APPROVAL: &str = "urn:quadpod:account#Approval";
-const CLIENT_ID: &str = "urn:quadpod:account#clientId";
+pub(super) const APPROVAL: &str = "urn:quadpod:account#Approval";
+pub(super) const CLIENT_ID: &str = "urn:quadpod:account#clientId";
 const APPROVED: &str = "urn:quadpod:account#approved";
 
 /// The prefix of an approval record's subject; the hex SHA-256 of the
@@ -72,12 +72,20 @@ pub async fn is_approved(store: &dyn SparqlStore, client_id: &str) -> Result<boo
         .await?)
 }
 
-/// Withdraw the approval of `client_id`, so its next authorization asks for
-/// consent again. Revoking an app that is not approved changes nothing.
-pub async fn revoke(store: &dyn SparqlStore, client_id: &str) -> Result<(), AccountError> {
+/// Withdraw the approval of `client_id` at `now`, in one update: delete the
+/// approval and every refresh token issued to `client_id`, and start the
+/// unapproved lifetime of its registration, if it has one. The app can no
+/// longer refresh, and its next authorization asks for consent again.
+/// Revoking an app that is not approved deletes its refresh tokens and
+/// changes nothing else.
+pub async fn revoke(store: &dyn SparqlStore, client_id: &str, now: SystemTime) -> Result<(), AccountError> {
     let subject = subject(client_id);
     store
-        .update(&format!("DELETE WHERE {{ GRAPH <{GRAPH}> {{ <{subject}> ?p ?o }} }}"))
+        .update(&format!(
+            "DELETE WHERE {{ GRAPH <{GRAPH}> {{ <{subject}> ?p ?o }} }}; {refresh}{registration}",
+            refresh = super::refresh::delete_refresh_tokens_update(client_id),
+            registration = super::registration::mark_revoked(client_id, &super::session::date_time_literal(now)),
+        ))
         .await?;
     Ok(())
 }
@@ -162,11 +170,11 @@ mod tests {
         let store = OxigraphStore::in_memory().unwrap();
         approve(&store, APP, t0()).await.unwrap();
         approve(&store, "https://app.example/other-id", t0()).await.unwrap();
-        revoke(&store, APP).await.unwrap();
+        revoke(&store, APP, t0()).await.unwrap();
         assert!(!is_approved(&store, APP).await.unwrap());
         assert!(is_approved(&store, "https://app.example/other-id").await.unwrap());
-        revoke(&store, APP).await.unwrap();
-        revoke(&store, "not an IRI").await.unwrap();
+        revoke(&store, APP, t0()).await.unwrap();
+        revoke(&store, "not an IRI", t0()).await.unwrap();
         assert_eq!(approvals(&store).await.unwrap().len(), 1);
     }
 
@@ -178,6 +186,20 @@ mod tests {
             assert!(matches!(err, AccountError::ClientId(_)), "{bad:?}: {err}");
         }
         assert!(approvals(&store).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn revoking_deletes_the_apps_refresh_tokens_and_keeps_another_apps() {
+        let store = OxigraphStore::in_memory().unwrap();
+        let other = "https://other.example/id";
+        approve(&store, APP, t0()).await.unwrap();
+        approve(&store, other, t0()).await.unwrap();
+        let grant = |id: &str| crate::account::RefreshGrant::start(id, "jkt", "openid webid offline_access", t0(), t0());
+        let mine = crate::account::issue_refresh(&store, &grant(APP)).await.unwrap();
+        let theirs = crate::account::issue_refresh(&store, &grant(other)).await.unwrap();
+        revoke(&store, APP, t0()).await.unwrap();
+        assert!(crate::account::redeem_refresh(&store, &mine, t0(), |_| true).await.unwrap().is_none());
+        assert!(crate::account::redeem_refresh(&store, &theirs, t0(), |_| true).await.unwrap().is_some());
     }
 
     // The client ID reaches the store as a literal, so no character in it

@@ -39,7 +39,7 @@ async fn discovery_is_served_unauthenticated_when_the_op_is_on() {
         .to_bytes();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(doc["issuer"], "https://pod.toph.so/");
-    assert_eq!(doc["scopes_supported"], serde_json::json!(["openid", "webid"]));
+    assert_eq!(doc["scopes_supported"], serde_json::json!(["openid", "webid", "offline_access"]));
     std::fs::remove_file(&p).ok();
 }
 
@@ -197,6 +197,7 @@ fn op_credentials(
         &f.space,
         &oxigraph::model::NamedNode::new(OWNER).unwrap(),
         &f.client.jkt(),
+        None,
         now_unix(),
     );
     let proof = f.client.mint_dpop(
@@ -266,6 +267,7 @@ async fn the_served_jwks_is_what_this_pods_verifier_parses() {
         &f.space,
         &oxigraph::model::NamedNode::new(OWNER).unwrap(),
         &f.client.jkt(),
+        None,
         now_unix(),
     );
     let claims = crate::auth::verify_access_token(&token, &resolver, now_unix())
@@ -286,6 +288,7 @@ async fn the_acceptance_round_trip_a_self_minted_token_authenticates() {
         &f.space,
         &oxigraph::model::NamedNode::new(OWNER).unwrap(),
         &f.client.jkt(),
+        None,
         now_unix(),
     );
     let proof = f.client.mint_dpop(

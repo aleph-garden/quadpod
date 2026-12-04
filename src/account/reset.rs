@@ -1,10 +1,12 @@
-//! `quadpod owner reset`: delete every credential and every session from
-//! the store the pod uses, while the pod is stopped.
+//! `quadpod owner reset`: delete every credential, session, refresh token and
+//! app approval from the store the pod uses, while the pod is stopped.
 
 use oxigraph::model::Term;
 
 use crate::store::{OxigraphStore, SparqlStore, StoreError};
 
+use super::consent::APPROVAL;
+use super::refresh::REFRESH_TOKEN;
 use super::{AccountError, GRAPH, PASSKEY, PASSWORD, RDF_TYPE, SESSION};
 
 /// What a reset deleted.
@@ -50,10 +52,14 @@ pub async fn reset_store(rdf_store: &str) -> Result<ResetReport, ResetError> {
     Ok(reset(&store).await?)
 }
 
-/// Delete every credential and every session record, in one update.
-/// Every other account record, such as an app approval, stays.
+/// Delete every credential, session, refresh token and app approval record,
+/// in one update. Approvals go too because reset recovers from a compromised
+/// credential, and whoever held it may have approved an app of their own,
+/// which would then skip consent after the owner sets the account up again.
+/// Client registrations stay; without an approval they expire on their own.
 pub async fn reset(store: &dyn SparqlStore) -> Result<ResetReport, AccountError> {
     let types = format!("<{PASSWORD}> <{PASSKEY}> <{SESSION}>");
+    let deleted = format!("{types} <{APPROVAL}> <{REFRESH_TOKEN}>");
     let counts = store
         .query_solutions(&format!(
             "SELECT ?t (COUNT(DISTINCT ?s) AS ?n) WHERE {{ GRAPH <{GRAPH}> {{ \
@@ -78,7 +84,7 @@ pub async fn reset(store: &dyn SparqlStore) -> Result<ResetReport, AccountError>
     store
         .update(&format!(
             "DELETE {{ GRAPH <{GRAPH}> {{ ?s ?p ?o }} }} WHERE {{ GRAPH <{GRAPH}> {{ \
-               ?s <{RDF_TYPE}> ?t VALUES ?t {{ {types} }} ?s ?p ?o \
+               ?s <{RDF_TYPE}> ?t VALUES ?t {{ {deleted} }} ?s ?p ?o \
              }} }}"
         ))
         .await?;
@@ -88,6 +94,7 @@ pub async fn reset(store: &dyn SparqlStore) -> Result<ResetReport, AccountError>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::UNIX_EPOCH;
     use crate::account::{add_passkey, approve, has_credential, is_approved, set_password, test_passkey, GRAPH, RDF_TYPE};
 
     fn temp_dir() -> std::path::PathBuf {
@@ -125,18 +132,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reset_deletes_credentials_and_sessions_and_keeps_app_approvals() {
+    async fn reset_deletes_credentials_sessions_refresh_tokens_and_app_approvals() {
         let store = OxigraphStore::in_memory().unwrap();
         populate(&store).await;
+        let grant = crate::account::RefreshGrant::start(APP, "jkt", "openid webid offline_access", UNIX_EPOCH, UNIX_EPOCH);
+        let refresh = crate::account::issue_refresh(&store, &grant).await.unwrap();
         let report = reset(&store).await.unwrap();
         assert_eq!(report, ResetReport { passwords: 1, passkeys: 2, sessions: 1 });
         assert!(!has_credential(&store).await.unwrap());
-        assert!(is_approved(&store, APP).await.unwrap(), "the app approval is gone");
-        let left = store
-            .query_solutions(&format!("SELECT DISTINCT ?s WHERE {{ GRAPH <{GRAPH}> {{ ?s ?p ?o }} }}"))
-            .await
-            .unwrap();
-        assert_eq!(left.len(), 1, "only the approval record stays");
+        assert!(!is_approved(&store, APP).await.unwrap(), "the app approval stayed");
+        approve(&store, APP, UNIX_EPOCH).await.unwrap();
+        assert!(
+            crate::account::redeem_refresh(&store, &refresh, UNIX_EPOCH, |_| true).await.unwrap().is_none(),
+            "the refresh token outlived the reset"
+        );
     }
 
     #[tokio::test]

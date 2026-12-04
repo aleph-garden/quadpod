@@ -27,6 +27,8 @@ pub fn random_token() -> String {
 mod consent;
 mod passkey;
 mod password;
+mod refresh;
+mod registration;
 mod reset;
 mod session;
 mod setup;
@@ -35,6 +37,8 @@ pub use consent::{approvals, approve, is_approved, revoke, Approval};
 pub use passkey::{add_passkey, passkeys, remove_passkey, update_passkey, PasskeyRecord};
 #[cfg(test)]
 pub(crate) use passkey::test_passkey;
+pub use refresh::{delete_chain, delete_refresh_tokens, issue_refresh, redeem_refresh, sweep_refresh_tokens, RefreshGrant, CHAIN_LIFETIME};
+pub use registration::{register, registration, sweep_registrations, MAX_UNAPPROVED, REGISTERED_CLIENT_PREFIX, UNAPPROVED_LIFETIME};
 pub use password::{
     check_password, has_password, remove_password, set_password, verify_password, PasswordError,
 };

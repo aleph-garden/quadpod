@@ -206,6 +206,21 @@ impl KeySet {
             signer_for(key).expect("load_or_generate refuses any key it cannot build a signer for");
         josekit::jwt::encode_with_signer(payload, &header, &*signer).expect("sign JWT")
     }
+
+    /// The payload of `token` when one of this set's keys signed it, `None`
+    /// otherwise. Checks the signature only: expiry and every claim are the
+    /// caller's to judge, since an end-session request may present an expired
+    /// ID Token as a hint.
+    pub(crate) fn verify_own_jwt(&self, token: &str) -> Option<JwtPayload> {
+        self.keys.iter().find_map(|k| {
+            let public = k.to_public_key().ok()?;
+            let verifier: Box<dyn josekit::jws::JwsVerifier> = match k.algorithm() {
+                Some("RS256") => Box::new(josekit::jws::RS256.verifier_from_jwk(&public).ok()?),
+                _ => Box::new(josekit::jws::ES256.verifier_from_jwk(&public).ok()?),
+            };
+            josekit::jwt::decode_with_verifier(token, &*verifier).ok().map(|(payload, _)| payload)
+        })
+    }
 }
 
 /// The algorithm a key is published under: its declared `alg`, or the one

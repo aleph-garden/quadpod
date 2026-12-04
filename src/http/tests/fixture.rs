@@ -115,7 +115,7 @@ pub(super) async fn fixture_with_op() -> (Fixture, Arc<crate::op::KeySet>, std::
     let mut issuers = StaticWebIdIssuers::new();
     issuers.allow(OWNER, issuer);
 
-    f.app = router(AppState {
+    f.state = AppState {
         store: f.store.clone(),
         events: f.events.clone(),
         blobs: f.blobs.clone(),
@@ -130,7 +130,8 @@ pub(super) async fn fixture_with_op() -> (Fixture, Arc<crate::op::KeySet>, std::
         max_body_bytes: f.max_body_bytes,
         op_keys: Some(op.clone()),
         account: f.state.account.clone(),
-    });
+    };
+    f.app = router(f.state.clone());
     (f, op, path)
 }
 

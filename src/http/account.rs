@@ -19,6 +19,7 @@ use crate::account::{self, AccountError, Setup, SetupError, SetupRefusal, Signed
 use crate::space::GraphName as _;
 
 pub(super) mod csrf;
+mod oidc;
 mod passkey;
 mod throttle;
 
@@ -29,8 +30,8 @@ pub(super) type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
 /// What the pages under the segment share across requests: the owner's
 /// WebID, which every session signs in as, the setup state of this start,
 /// the throttle on failed sign-ins, the WebAuthn relying party with the
-/// passkey ceremonies in progress, and the clock. Held once per pod in
-/// [`AppState`].
+/// passkey ceremonies in progress, the client resolver and the authorization
+/// codes in flight, and the clock. Held once per pod in [`AppState`].
 pub struct AccountState {
     owner: NamedNode,
     setup: Setup,
@@ -39,6 +40,8 @@ pub struct AccountState {
     /// turns passkeys off.
     webauthn: Option<webauthn_rs::Webauthn>,
     ceremonies: passkey::Ceremonies,
+    clients: crate::op::client::Clients,
+    codes: crate::op::code::Codes,
     clock: Clock,
 }
 
@@ -46,15 +49,27 @@ impl AccountState {
     /// The state for a pod whose owner is `owner`, whose setup is `setup`
     /// and whose base URI is `base`. The relying party ID is the host of
     /// `base` and the one origin a passkey ceremony accepts is its origin.
+    /// Client ID Documents are fetched under the default fetch policy until
+    /// [`AccountState::with_fetcher`] names another fetcher.
     pub fn new(owner: NamedNode, setup: Setup, base: &str) -> Self {
+        let policy = crate::auth::safe_fetch::FetchPolicy::default();
+        let fetcher = crate::op::client::GuardedFetcher::new(crate::auth::safe_fetch::GuardedClient::new(&policy), policy);
         Self {
             owner,
             setup,
             throttle: throttle::Throttle::default(),
             webauthn: passkey::relying_party(base),
             ceremonies: passkey::Ceremonies::default(),
+            clients: crate::op::client::Clients::new(Arc::new(fetcher)),
+            codes: crate::op::code::Codes::default(),
             clock: Arc::new(SystemTime::now),
         }
+    }
+
+    /// This state fetching Client ID Documents through `fetcher`.
+    pub fn with_fetcher(mut self, fetcher: Arc<dyn crate::op::client::DocumentFetcher>) -> Self {
+        self.clients = crate::op::client::Clients::new(fetcher);
+        self
     }
 
     /// This state with `clock` in place of the system clock.
@@ -72,12 +87,34 @@ impl AccountState {
 /// The name of the cookie that carries the session ID.
 const SESSION_COOKIE: &str = "qp_session";
 
+/// The paths of the OIDC protocol endpoints.
+const PROTOCOL_PATHS: [&str; 5] = [
+    "/.account/authorize",
+    "/.account/token",
+    "/.account/register",
+    "/.account/end-session",
+    "/.account/end-session/confirm",
+];
+
 /// The segment's routes. Three spellings, because the wildcard requires a
 /// non-empty capture and matches neither bare form. Only GET and POST are
 /// routed, so every other method answers `405` and no method reaches LDP.
-/// A named page takes precedence over the wildcard.
-pub(super) fn routes() -> Router<AppState> {
+/// A named page takes precedence over the wildcard. The protocol endpoints
+/// are routed only while the pod runs as an identity provider (`op_on`);
+/// otherwise each of their paths answers `404` to every method.
+pub(super) fn routes(op_on: bool) -> Router<AppState> {
+    let protocol = if op_on {
+        Router::new()
+            .route("/.account/authorize", get(oidc::authorize).post(oidc::consent))
+            .route("/.account/token", post(oidc::token).options(oidc::preflight))
+            .route("/.account/register", post(oidc::register).options(oidc::preflight))
+            .route("/.account/end-session", get(oidc::end_session_get).post(oidc::end_session_post))
+            .route("/.account/end-session/confirm", post(oidc::end_session_confirm))
+    } else {
+        PROTOCOL_PATHS.into_iter().fold(Router::new(), |r, p| r.route(p, axum::routing::any(page)))
+    };
     Router::new()
+        .merge(protocol)
         .route("/.account", get(page).post(submit))
         .route("/.account/", get(home).post(submit))
         .route("/.account/setup", get(setup_page).post(setup_submit))

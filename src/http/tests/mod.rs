@@ -19,6 +19,7 @@ mod credentials;
 mod datasets;
 mod events;
 mod formats;
+mod oidc;
 mod passkey;
 mod paths;
 mod patch;

@@ -67,7 +67,7 @@ pub fn router(state: AppState) -> Router {
         // routed in `account` and never reaching LDP. Its POST handlers
         // change account records, which belong to no resource, so they emit
         // no notification.
-        .merge(account::routes())
+        .merge(account::routes(state.op_keys.is_some()))
         .route("/{*path}", get(handle_get).put(handle_put).post(handle_post).delete(handle_delete).patch(handle_patch).options(handle_options))
         .layer(axum::extract::DefaultBodyLimit::max(max_body_bytes))
         .layer(axum::middleware::from_fn_with_state(state.clone(), auth_layer))

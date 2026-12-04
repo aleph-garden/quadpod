@@ -11,12 +11,18 @@ pub(super) struct Page {
 }
 
 impl Page {
-    /// The value of the form field `name` in the page's HTML.
+    /// The value of the form field `name` in the page's HTML, with the
+    /// character references the pages write decoded, as a browser submits it.
     pub(super) fn field(&self, name: &str) -> String {
         let marker = format!(r#"name="{name}" value=""#);
         let at = self.body.find(&marker).unwrap_or_else(|| panic!("no field {name} in:\n{}", self.body));
         let rest = &self.body[at + marker.len()..];
-        rest[..rest.find('"').unwrap()].to_owned()
+        rest[..rest.find('"').unwrap()]
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&")
     }
 
     /// The `Location` header.

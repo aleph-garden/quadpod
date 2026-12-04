@@ -87,20 +87,23 @@ async fn main() {
             guarded_client.clone(),
             fetch_policy.clone(),
         )),
-        webid_verifier: Arc::new(HttpWebIdIssuers::new(guarded_client, fetch_policy)),
+        webid_verifier: Arc::new(HttpWebIdIssuers::new(guarded_client.clone(), fetch_policy.clone())),
         auth_config: Arc::new(cfg.auth_config()),
         replay: Arc::new(InMemoryJtiReplayStore::new()),
         max_body_bytes: cfg.max_body_bytes,
         op_keys,
-        account: Arc::new(AccountState::new(cfg.owner_webid.clone(), setup, cfg.base_uri.root().graph_iri())),
+        account: Arc::new(
+            AccountState::new(cfg.owner_webid.clone(), setup, cfg.base_uri.root().graph_iri())
+                .with_fetcher(Arc::new(quadpod::op::client::GuardedFetcher::new(guarded_client, fetch_policy))),
+        ),
     };
     quadpod::container::provision_root(state.store.as_ref(), &state.space.root())
         .await.expect("provision root container");
     quadpod::wac::provision::provision_root_acl(
         state.store.as_ref(), &state.space, &cfg.owner_webid, cfg.reset_root_acl,
     ).await.expect("provision root ACL");
-    // A lookup refuses an expired session on its own; the sweep deletes the
-    // records of sessions nobody presents again.
+    // A lookup refuses an expired session, registration or refresh token on
+    // its own; the sweep deletes the records nobody presents again.
     let sweep_store = state.store.clone();
     tokio::spawn(async move {
         let mut hourly = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
@@ -109,6 +112,12 @@ async fn main() {
             let now = std::time::SystemTime::now();
             if let Err(e) = quadpod::account::sweep_sessions(sweep_store.as_ref(), now).await {
                 tracing::error!(error = %e, "session sweep failed");
+            }
+            if let Err(e) = quadpod::account::sweep_registrations(sweep_store.as_ref(), now).await {
+                tracing::error!(error = %e, "registration sweep failed");
+            }
+            if let Err(e) = quadpod::account::sweep_refresh_tokens(sweep_store.as_ref(), now).await {
+                tracing::error!(error = %e, "refresh token sweep failed");
             }
         }
     });

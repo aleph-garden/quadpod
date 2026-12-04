@@ -859,7 +859,7 @@ async fn handle_put_root(
 ///    the full mode set §9 needs.
 /// 2. The `Content-Type` gate: `text/n3`, with `classify_body`'s split for a
 ///    missing type: `400` on a non-empty body, `415` on an empty one.
-/// 3. `patch::Patch::parse`: `400` for unparseable N3 or a reserved IRI, `422`
+/// 3. `patch::Patch::parse`: `400` for unparsable N3 or a reserved IRI, `422`
 ///    for a shape violation.
 /// 4. `RequiredModes::satisfied_by` against the decision already in hand. No
 ///    second ACL resolution.
@@ -1739,7 +1739,7 @@ async fn put_write(
     // exactly the levels it writes (see `wac::guard`), so there is no second
     // rule here that could drift from it.
     //
-    // Deliberately after the body checks: a 415 or an unparseable body must
+    // Deliberately after the body checks: a 415 or an unparsable body must
     // not leave containers behind for a resource that was never created.
     //
     // This is also where a create that Solid Protocol §3.1 forbids is refused

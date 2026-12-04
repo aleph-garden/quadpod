@@ -255,7 +255,7 @@ async fn a_binary_put_emits_the_add_on_its_parent() {
 }
 
 /// A refused write emits nothing: the tail returns before touching the bus.
-/// The unparseable body is refused at `classify_body`, before
+/// The unparsable body is refused at `classify_body`, before
 /// `Guard::materialize` ever runs, so `materialized` is empty and the parent
 /// assertion below is vacuous on its own. It would pass whether or not
 /// `emit_put`'s status gate exists (issue #41).

@@ -44,7 +44,7 @@ use super::authenticate;
 /// fallible step left: every request path is a `htu` a client can sign,
 /// including one in the reserved namespace, one that breaks the IRI, and one
 /// whose percent-decoding is not valid UTF-8. Each is answered by the handler
-/// (`404`/`400`) rather than mis-answered as a `401`, and none of them can
+/// (`404`/`400`) rather than wrongly answered as a `401`, and none of them can
 /// reach data, because what a request is *allowed* to touch is the WAC gate's
 /// decision on the true target, not this string's.
 fn derive_htu(space: &StorageSpace, raw_path: &str) -> String {
@@ -213,7 +213,7 @@ mod tests {
     // unmatchable sentinel the decoding version needed. Nothing is loosened:
     // the handlers extract their path with axum's `Path<String>`, which
     // refuses the same invalid UTF-8 with a `400`, so such a request is
-    // answered for what it is instead of being mis-answered as a `401`.
+    // answered for what it is instead of being wrongly answered as a `401`.
     #[test]
     fn derive_htu_of_an_invalid_utf8_path_is_still_the_wire_form() {
         let space = StorageSpace::new("https://pod.toph.so/").unwrap();

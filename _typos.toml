@@ -1,0 +1,7 @@
+# Words typos would "correct" that are right here.
+[default.extend-words]
+# The first three bytes of `caf%C3%A9`, the percent-encoded `café` the DPoP
+# and path tests send.
+caf = "caf"
+# A deliberate near-miss of the `validate` query parameter in the shape tests.
+validat = "validat"

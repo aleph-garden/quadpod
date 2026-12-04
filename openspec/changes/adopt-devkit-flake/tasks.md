@@ -2,8 +2,8 @@
 
 ## 1. Clean tree
 
-- [ ] 1.1 Run rustfmt over the whole tree in a commit that changes nothing else, and add that commit to `.git-blame-ignore-revs`; verify `cargo fmt --check` passes and `cargo test` still passes
-- [ ] 1.2 Resolve the 12 typos findings: allow `caf` in `_typos.toml` for the percent-encoding tests, fix or allow `unparseable` and `validat` per occurrence; verify `typos` reports nothing
+- [x] 1.1 Run rustfmt over the whole tree in a commit that changes nothing else, and add that commit to `.git-blame-ignore-revs`; verify `cargo fmt --check` passes and `cargo test` still passes
+- [x] 1.2 Resolve the 12 typos findings: allow the deliberate ones (percent-encoded `café`, the near-miss query parameter) in `_typos.toml` and rewrite the comments; verify `typos` reports nothing beyond devkit's base list
 
 ## 2. Flake on devkit
 

@@ -63,9 +63,10 @@ fd, coreutils). The dev shell keeps the `arch-check` command for local runs.
 
 rustfmt has never run over the tree. The change formats everything in one commit that
 changes nothing else, and lists that commit in `.git-blame-ignore-revs`, which GitHub's blame
-view reads. The typos findings get their own commit: `caf` is the start of `caf%C3%A9` in
-percent-encoding tests and goes into `_typos.toml`; `unparseable` and the truncated
-`validat` are words to fix or to allow, decided per occurrence.
+view reads. The typos findings get their own commit. Two are deliberate and go into `_typos.toml`: the
+first bytes of a percent-encoded `café` in the DPoP and path tests, and a near-miss of the
+`validate` query parameter in the shape tests. The rest are spellings in comments, which
+get rewritten.
 
 ### The NixOS module
 

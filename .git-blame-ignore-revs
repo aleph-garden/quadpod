@@ -1,0 +1,5 @@
+# Commits that only reformat the tree. GitHub blame skips them; locally:
+# git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: format the tree with rustfmt
+f9febced03d04b861e3cd36bca7607dace039ec6

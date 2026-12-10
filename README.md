@@ -4,9 +4,9 @@
 > ones marked `-dev` patches. Build against it to experiment, depend on an
 > exact version, and expect to follow breaking changes by hand.
 >
-> This pod verifies credentials and issues none, so nothing can log in to it
-> interactively. Point it at an identity provider you already run. There is no
-> released binary and no container image. Don't put data in it that you cannot
+> The pod's own identity provider logs in its owner only, and no deployment
+> runs it yet. Without it, point the pod at an identity provider you already
+> run. There is no released binary and no container image. Don't put data in it that you cannot
 > afford to lose.
 
 quadpod is a personal data server. Applications store your data on it over HTTP: `PUT` a
@@ -79,7 +79,8 @@ them here would go stale without anyone noticing.
 
 Read them knowing what the run is: plain HTTP on loopback, an in-memory store so the
 persistence path is never exercised, and Community Solid Server standing in as the identity
-provider, because this pod has no token endpoint yet.
+provider, because the suite registers its test users at an identity provider and this pod
+signs in its owner only.
 
 - **Linked Data Platform (LDP) over HTTP**: containers, resources, auxiliary resources, and
   containment maintained by the server.
@@ -144,10 +145,10 @@ No dates. The order states dependencies, and
 [the issue tracker](https://github.com/aleph-garden/quadpod/issues) carries the detail, the
 open questions and the current state of each.
 
-**Being an identity provider.** The signing core mints DPoP-bound tokens and no HTTP path
-reaches it, so no browser application can log in and no separate process can obtain a
-credential. Alongside it the pod gains an identity of its own, so it can authenticate
-outbound requests.
+**Being an identity provider.** A browser application logs the owner in through the pod's
+own authorization and token endpoints. A separate process, such as a script on the owner's
+machine, cannot obtain a credential yet, and the pod has no identity of its own to
+authenticate outbound requests.
 
 **Notifications.** Every write emits a change event on an internal bus, and no channel type
 is served, so nothing outside the process can receive one. Extraction waits on this.

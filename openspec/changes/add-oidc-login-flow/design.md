@@ -170,6 +170,5 @@ ignores the new rows in the account graph, and refresh tokens issued meanwhile s
 
 ## Open Questions
 
-- Whether solid-client-authn-browser needs `prompt=consent` handled as more than "ask
-  again". The end-to-end test against a real client answers it; handling it would add a
-  branch in the consent check and change no spec here.
+None left. The test with a real client (`notes.md`) showed that solid-client-authn-browser
+asks for no new consent on a second login, so `prompt=consent` needs no handling.

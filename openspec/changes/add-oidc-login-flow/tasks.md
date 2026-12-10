@@ -53,5 +53,5 @@
 ## 8. Integration
 
 - [x] 8.1 Run one end-to-end test in `tests/` against an in-process pod: register, authorize with a password sign-in and consent, exchange the code with DPoP, read a resource with the access token, refresh, log out; verify it passes on the in-memory and the RocksDB store
-- [ ] 8.2 Log in with a real Solid client (solid-client-authn-browser via a local app) against a running pod, once with a Client ID Document and once with dynamic registration; record the result and anything the client needed in the change's notes, and resolve the open question on `prompt=consent`
+- [x] 8.2 Log in with a real Solid client (solid-client-authn-browser via a local app) against a running pod, once with a Client ID Document and once with dynamic registration; record the result and anything the client needed in the change's notes, and resolve the open question on `prompt=consent`
 - [x] 8.3 Run `just check`; verify it passes
